@@ -293,7 +293,7 @@ def cmd_scalar(ip, cmd, rest, by):
 @command('matrix')
 def cmd_matrix(ip, cmd, rest, by):
     rest = rest.strip()
-    m = re.match(r'^list\s+(\S+)(.*)$', rest)
+    m = re.match(r'^(?:list|lis|li|l)\s+(\S+)(.*)$', rest)
     if m:
         M = ip.get_matrix(m.group(1))
         _list_matrix(ip, m.group(1), M)
@@ -320,6 +320,7 @@ def cmd_matrix(ip, cmd, rest, by):
     if m:
         M = ip.get_matrix(m.group(2))
         names = [unquote(x) for x in split_top(m.group(3))]
+        names = [x[1:] if x.startswith('"') and not x.endswith('"') else x for x in names]
         if m.group(1) == 'rownames':
             M.rownames = names
         else:
@@ -329,6 +330,13 @@ def cmd_matrix(ip, cmd, rest, by):
 
 
 def _matrix_expr(ip, s):
+    from .progs import matrix_expr
+    try:
+        return matrix_expr(ip, s)
+    except StataError:
+        pass
+    except Exception:  # noqa: BLE001
+        pass
     m = re.match(r'^J\(\s*(.+?)\s*,\s*(.+?)\s*,\s*(.+?)\s*\)$', s)
     if m:
         r = int(ip.eval_scalar(m.group(1)))
@@ -449,7 +457,31 @@ def cmd_set(ip, cmd, rest, by):
     # everything else (more, maxvar, matsize, varabbrev, type...) silently accepted
 
 
-@command('version', 'clear', 'pause', 'sleep', 'discard', 'timer', 'mata', 'program', 'end',
+@command('mata')
+def cmd_mata(ip, cmd, rest, by):
+    from .progs import mata_command
+    mata_command(ip, rest)
+
+
+@command('program')
+def cmd_program(ip, cmd, rest, by):
+    t = rest.split()
+    if t and t[0] in ('drop', 'drop:'):
+        for nm in t[1:]:
+            if nm in ('_all', '_allado'):
+                ip.programs.clear()
+            elif nm in ip.programs:
+                del ip.programs[nm]
+            else:
+                raise StataError(f'program {nm} not found', 111)
+        return
+    if t and t[0] in ('dir', 'list', 'l', 'li'):
+        for nm in ip.programs:
+            ip.txt(f'  {nm}\n')
+        return
+
+
+@command('version', 'clear', 'pause', 'sleep', 'discard', 'timer', 'end',
          'search', 'update', 'query', 'cls', 'window', 'adopath', 'sysdir', 'creturn', 'translate',
          'graph_set_dummy', 'exit_dummy', 'compress', 'notes_dummy')
 def cmd_noop(ip, cmd, rest, by):
@@ -477,6 +509,14 @@ def cmd_noop(ip, cmd, rest, by):
 
 @command('exit')
 def cmd_exit(ip, cmd, rest, by):
+    r = rest.split(',')[0].strip()
+    if r:
+        try:
+            code = int(float(ip.eval_scalar(r)))
+        except Exception:  # noqa: BLE001
+            code = 0
+        if code:
+            raise StataError('', code)
     raise ExitDo()
 
 

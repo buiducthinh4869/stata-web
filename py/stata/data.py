@@ -80,6 +80,7 @@ class Data:
         d.sortedby = list(self.sortedby)
         d.notes = list(self.notes)
         d.label = self.label
+        d.chars = copy.deepcopy(self.chars)
         d.ts = dict(self.ts) if self.ts else None
         d.n = self.n
         d.filename = self.filename
@@ -313,7 +314,69 @@ def read_dta(path):
     for name, mp in (vlabs or {}).items():
         d.labels[name] = {float(k): str(v) for k, v in mp.items()}
     d.label = dlabel or ''
+    try:
+        d.chars = read_dta_chars(path)
+    except Exception:  # noqa: BLE001
+        d.chars = {}
     return d
+
+
+def read_dta_chars(path):
+    """Characteristics (char _dta[x], char var[x]) from a 117/118/119 .dta."""
+    import struct
+    b = open(path, 'rb').read()
+    m = re.match(rb'<stata_dta><header><release>(\d+)</release><byteorder>(\w+)</byteorder>', b)
+    if not m:
+        return {}
+    rel = int(m.group(1))
+    nl = 33 if rel == 117 else 129
+    end = '<' if m.group(2) == b'LSF' else '>'
+    i = b.find(b'<characteristics>')
+    j = b.find(b'</characteristics>', i)
+    out = {}
+    if i < 0 or j < 0:
+        return out
+    k = i + len(b'<characteristics>')
+    while k < j and b[k:k + 4] == b'<ch>':
+        ln = struct.unpack(end + 'I', b[k + 4:k + 8])[0]
+        body = b[k + 8:k + 8 + ln]
+        vn = body[:nl].split(b'\0')[0].decode('utf-8', 'replace')
+        cn = body[nl:2 * nl].split(b'\0')[0].decode('utf-8', 'replace')
+        ct = body[2 * nl:].split(b'\0')[0].decode('utf-8', 'replace')
+        out.setdefault(vn, {})[cn] = ct
+        k = k + 8 + ln + len(b'</ch>')
+    return out
+
+
+def write_dta_chars(path, chars):
+    """Inject characteristics into a pandas-written 118 .dta (fixes the <map> offsets)."""
+    import struct
+    if not chars:
+        return
+    b = open(path, 'rb').read()
+    m = re.match(rb'<stata_dta><header><release>(\d+)</release><byteorder>(\w+)</byteorder>', b)
+    if not m:
+        return
+    nl = 33 if int(m.group(1)) == 117 else 129
+    end = '<' if m.group(2) == b'LSF' else '>'
+    payload = b''
+    for vn, dd in chars.items():
+        for cn, ct in dd.items():
+            body = (vn.encode()[:nl - 1].ljust(nl, b'\0') + cn.encode()[:nl - 1].ljust(nl, b'\0')
+                    + str(ct).encode() + b'\0')
+            payload += b'<ch>' + struct.pack(end + 'I', len(body)) + body + b'</ch>'
+    i = b.find(b'<characteristics>')
+    j = b.find(b'</characteristics>', i)
+    if i < 0 or j < 0:
+        return
+    k = i + len(b'<characteristics>')
+    delta = len(payload) - (j - k)
+    nb = b[:k] + payload + b[j:]
+    mp = nb.find(b'<map>') + 5
+    offs = list(struct.unpack(end + '14Q', nb[mp:mp + 112]))
+    offs = [o + delta if o > i else o for o in offs]
+    nb = nb[:mp] + struct.pack(end + '14Q', *offs) + nb[mp + 112:]
+    open(path, 'wb').write(nb)
 
 
 def write_dta(d, path):
@@ -352,3 +415,7 @@ def write_dta(d, path):
     except TypeError:
         df.to_stata(path, write_index=False, version=118,
                     variable_labels={k: v[:80] for k, v in d.varlab.items() if k in d.cols})
+    try:
+        write_dta_chars(path, {k: v for k, v in d.chars.items() if v})
+    except Exception:  # noqa: BLE001
+        pass

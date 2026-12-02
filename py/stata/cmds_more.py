@@ -493,11 +493,28 @@ def cmd_mkmat(ip, cmd, rest, by):
 
 @command('matlist')
 def cmd_matlist(ip, cmd, rest, by):
-    from .cmds_core import _list_matrix
-    name = rest.split(',')[0].strip()
-    if name not in ip.matrices:
+    from .cmds_core import _matrix_expr
+    from .syntax import find_top
+    from .fmt import fmt_num
+    k = find_top(rest, ',')
+    name = (rest if k < 0 else rest[:k]).strip()
+    opts = '' if k < 0 else rest[k + 1:]
+    if re.match(r'^\w+$', name) and name not in ip.matrices:
         raise StataError('matrix %s not found' % name, 111)
-    _list_matrix(ip, name, ip.matrices[name])
+    M = ip.matrices[name] if name in ip.matrices else _matrix_expr(ip, name)
+    fm = re.search(r'\bf(?:o|or|orm|orma|ormat)?\(\s*(%[^)]+?)\s*\)', opts)
+    f = fm.group(1) if fm else '%10.0g'
+    w = max(10, int(re.match(r'%-?(\d+)', f).group(1)) if re.match(r'%-?(\d+)', f) else 10)
+    r, c = M.a.shape
+    rw = max([12] + [len(x) for x in M.rownames])
+    ip.txt('\n')
+    for j0 in range(0, c, 6):
+        cols = range(j0, min(c, j0 + 6))
+        ip.txt(' ' * (rw + 3) + ''.join(f'{M.colnames[j][:w]:>{w + 1}}' for j in cols) + '\n')
+        ip.txt('-' * (rw + 2) + '+' + '-' * ((w + 1) * len(cols) + 1) + '\n')
+        for i in range(r):
+            ip.txt(f'{M.rownames[i]:>{rw}} | ')
+            ip.res(''.join(f'{fmt_num(M.a[i, j], f).strip():>{w + 1}}' for j in cols) + '\n')
 
 
 @command('tsline', 'tsrline')

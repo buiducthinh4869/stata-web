@@ -223,8 +223,8 @@ def _tab1(ip, d, v, base, p):
     ip.txt(f'{"Total":>{labw}} |')
     ip.res(f'{comma_int(tot):>11}{100.0:>12.2f}\n')
     ip.set_r(scalars={'N': tot, 'r': len(lv)})
-    if p.opts.has('generate', 3):
-        stub = p.opts.get('generate', 3)
+    if p.opts.has('generate', 2):
+        stub = p.opts.get('generate', 2)
         allx = d.cols[v]
         for k, l in enumerate(lv, 1):
             d.add_var(f'{stub}{k}', np.where(np.isnan(allx) if not d.isstr(v) else allx == '', np.nan,

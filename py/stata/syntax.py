@@ -184,14 +184,14 @@ def parse_command(rest):
         elif c == ')':
             depth -= 1
         elif c == '[' and depth == 0:
-            m = re.match(r'\[\s*(pweight|pw|aweight|aw|fweight|fw|iweight|iw|weight)\s*=\s*([^\]]+)\]',
+            m = re.match(r'\[\s*(pweight|pw|aweight|aw|fweight|fw|iweight|iw|weight|w)\s*=\s*([^\]]+)\]',
                          main[i:])
             if m:
                 wm = (i, i + m.end(), m.group(1), m.group(2).strip())
                 break
         i += 1
     if wm:
-        wt = {'pw': 'pweight', 'aw': 'aweight', 'fw': 'fweight', 'iw': 'iweight'}.get(wm[2], wm[2])
+        wt = {'pw': 'pweight', 'aw': 'aweight', 'fw': 'fweight', 'iw': 'iweight', 'w': 'aweight', 'weight': 'aweight'}.get(wm[2], wm[2])
         p.weight = (wt, wm[3])
         main = main[:wm[0]] + ' ' + main[wm[1]:]
     # tokenize keywords at top level
@@ -283,11 +283,25 @@ def parse_comp(tok, in_interaction):
     return Comp('i' if in_interaction else 'c', tok)
 
 
+_CUR_IP = [None]
+
+
 def parse_terms(tokens):
     """Expand varlist tokens with factor notation into a list of terms (lists of Comp)."""
     from .tsops import expand_token
     terms = []
     exp_tokens = []
+    ip = _CUR_IP[0]
+    tk2 = []
+    for tok in tokens:
+        if ip is not None and re.match(r'^[A-Za-z_]\w*-[A-Za-z_]\w*$', tok):
+            try:
+                tk2.extend(ip.data.expand_varlist([tok]))
+                continue
+            except Exception:  # noqa: BLE001
+                pass
+        tk2.append(tok)
+    tokens = tk2
     for tok in tokens:
         if '#' not in tok:
             exp_tokens.extend(expand_token(tok))

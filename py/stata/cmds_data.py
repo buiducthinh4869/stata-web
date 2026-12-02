@@ -1680,7 +1680,13 @@ def cmd_reshape(ip, cmd, rest, by):
         isj_str = d.isstr(jname)
         jvals = sorted(set(jcol.tolist()), key=lambda x: (0, x) if isinstance(x, str) else (1, x))
         jtxt = [str(x) if isj_str else num_to_macro(x) for x in jvals]
-        stubs = [s for s in stubs]
+        _st = []
+        for s in stubs:
+            if ('*' in s or '?' in s or '~' in s) and '@' not in s:
+                _st += [v for v in d.expand_varlist([s]) if v not in _st]
+            else:
+                _st.append(s)
+        stubs = _st
         for s in stubs:
             d.resolve(s.replace('@', ''))
         others = [v for v in d.vars if v not in ivars and v != jname and v not in [s.replace('@', '') for s in stubs]]
@@ -1691,7 +1697,14 @@ def cmd_reshape(ip, cmd, rest, by):
         for v in others:
             for k in gk:
                 vv = d.cols[v][groups[k]]
-                if len(set(map(str, vv.tolist()))) > 1:
+                if d.isstr(v):
+                    bad = len(set(map(str, vv.tolist()))) > 1
+                else:
+                    fv = np.asarray(vv, dtype=float)
+                    nn = np.isnan(fv)
+                    bad = (nn.any() and not nn.all()) or (not nn.all() and
+                                                          np.nanmax(fv) - np.nanmin(fv) > 1e-7 * max(1.0, np.nanmax(np.abs(fv))))
+                if bad:
                     raise StataError('variable %s not constant within %s\n    Type reshape error for a list of the problem variables.' % (v, ' '.join(ivars)), 9)
         nd.n = len(gk)
         first = np.array([groups[k][0] for k in gk], dtype=int)

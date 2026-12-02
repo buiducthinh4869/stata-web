@@ -219,6 +219,10 @@ class Interp:
         self.label_store = {}
         self.scheme = 's2color'
         self.loop_depth = 0
+        self.programs = {}
+        self.mata = None
+        from . import syntax as _syn
+        _syn._CUR_IP[0] = self
         os.makedirs(workdir, exist_ok=True)
         try:
             os.chdir(workdir)
@@ -258,6 +262,8 @@ class Interp:
             if new == out:
                 break
             out = new
+        if '\x01' in out or '\x02' in out:
+            out = out.replace('\x01', '`').replace('\x02', '$')
         return out
 
     _GLOB_RE = re.compile(r'\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))')
@@ -311,6 +317,9 @@ class Interp:
             return v if isinstance(v, str) else num_to_macro(v)
         if name.startswith(':'):
             return self.extended_fn(name[1:].strip())
+        mv = re.match(r'^macval\((\w+)\)$', name)
+        if mv:
+            return self.locals.get(mv.group(1), '').replace('`', '\x01').replace('$', '\x02')
         if name.startswith('++'):
             nm = name[2:]
             v = self._macro_num(nm) + 1
@@ -344,6 +353,10 @@ class Interp:
             w = split_top(m.group(2))
             k = int(m.group(1))
             return unquote(w[k - 1]) if 1 <= k <= len(w) else ''
+        m = re.match(r'^char\s+(.*)$', s, re.S)
+        if m:
+            from .progs import char_value
+            return char_value(self, m.group(1))
         m = re.match(r'^(rownames|colnames)\s+(\S+)', s)
         if m:
             M = self.get_matrix(m.group(2))
@@ -713,6 +726,21 @@ class Interp:
             if t == '}' or t.startswith('}') and t[1:].strip() == '':
                 i += 1
                 continue
+            if not t.endswith('{') and (t in ('mata', 'mata:') or t.startswith(('program', 'progra', 'progr', 'prog', 'pro ', 'pr '))):
+                from .progs import program_header, run_mata
+                pname = None if t in ('mata', 'mata:') else program_header(self.expand(t))
+                if t in ('mata', 'mata:') or pname:
+                    j = i + 1
+                    while j < i1 and lines[j].text.strip() != 'end':
+                        j += 1
+                    if top:
+                        self.echo_block(lines, i, min(j, i1 - 1))
+                    if pname:
+                        self.programs[pname] = lines[i + 1:j]
+                    else:
+                        run_mata(self, '\n'.join(self.expand(lines[x].text) for x in range(i + 1, min(j, i1))))
+                    i = j + 1
+                    continue
             if t.endswith('{'):
                 j = self.find_block_end(lines, i)
                 if top:
@@ -1004,6 +1032,9 @@ class Interp:
             if len(cands) == 1:
                 full = cands[0]
                 fn = COMMANDS[full]
+        if fn is None and cmd in self.programs:
+            from .progs import call_program
+            return call_program(self, cmd, rest)
         if fn is None:
             raise StataError(f'command {cmd} is unrecognized', 199)
         return fn(self, full, rest, by)
@@ -1111,4 +1142,4 @@ def canon_coef(name):
 
 
 def load_commands():
-    from . import cmds_core, cmds_data, cmds_stats, estim, causal, causal2, tables, graphs, cmds_more, cmds_ext, models, tsuni, tsreg, tsarima, tsarch, tsvar, tsirf, tssvar, tsvec, tsardl, xtdiag, xtgls, xtab2, xtdpdoff, xtunit, xtnl, xtiv, xtht, xtmg, xthreg, xtqr, qrpd, xtcoint  # noqa: F401
+    from . import cmds_core, cmds_data, cmds_stats, estim, causal, causal2, tables, graphs, cmds_more, cmds_ext, models, tsuni, tsreg, tsarima, tsarch, tsvar, tsirf, tssvar, tsvec, tsardl, xtdiag, xtgls, xtab2, xtdpdoff, xtunit, xtnl, xtiv, xtht, xtmg, xthreg, xtqr, qrpd, xtcoint, progs  # noqa: F401
