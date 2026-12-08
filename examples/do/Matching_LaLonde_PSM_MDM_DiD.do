@@ -91,7 +91,7 @@ gen lps = ln(ps / (1 - ps))
 label variable lps "Log-odds của propensity score"
 twoway (kdensity lps if treat == 1, lcolor(red)) (kdensity lps if treat == 0, lcolor(blue)), ///
     legend(label(1 "NSW (được đào tạo)") label(2 "CPS (đối chứng)")) ///
-    title("Phân phối propensity score (log-odds)") xtitle("ln[ps/(1-ps)]")
+    title("Phân phối propensity score (log-odds)") xtitle("ln[ps/(1-ps)]") ytitle("Mật độ")
 
 * ------------------------------------------------------------------------------
 * BƯỚC 4A. MATCHING / REWEIGHTING DỰA TRÊN PROPENSITY SCORE
@@ -109,6 +109,15 @@ psmatch2 treat $X, outcome(re78) logit neighbor(1) caliper(0.01) common
 mat R = R \ (r(att), r(seatt), r(att) - $rct)
 pstest $X, both
 
+* --- BIỂU ĐỒ: vùng hỗ trợ chung TRƯỚC và SAU khi ghép PSM ---
+* Đường xanh lá = nhóm đối chứng sau khi ghép (trọng số _weight của psmatch2):
+* nếu ghép tốt, đường này phải gần như trùng đường đỏ của nhóm được đào tạo
+twoway (kdensity lps if treat == 1 & _support == 1, lcolor(red)) ///
+       (kdensity lps if treat == 0, lcolor(blue) lpattern(dash)) ///
+       (kdensity lps if treat == 0 & _weight > 0 & _weight < . [aw = _weight], lcolor(green)), ///
+       legend(order(1 "NSW (được đào tạo)" 2 "CPS gốc" 3 "CPS sau khi ghép PSM")) ///
+       title("Propensity score trước và sau khi ghép") xtitle("ln[ps/(1-ps)]") ytitle("Mật độ")
+
 * (d) Kernel matching
 kmatch ps treat $X (re78)
 luu
@@ -122,6 +131,48 @@ luu
 * (f) Doubly robust: IPW + hồi quy có biến kiểm soát
 reg re78 treat $X [pw = w_att]
 luu
+
+* --- BIỂU ĐỒ: cân bằng biến (love plot) ---
+* Độ lệch chuẩn hóa (%) = 100 x (TB nhóm đào tạo - TB nhóm đối chứng) / độ lệch chuẩn gộp
+* (mẫu số dùng phương sai trước khi ghép, giống pstest). Quy ước: |độ lệch| < 10% là cân bằng.
+local nv : word count $X
+local k = `nv' + 1
+foreach v of global X {
+    local --k
+    quietly sum `v' if treat == 1
+    local m1 = r(mean)
+    local s1 = r(Var)
+    quietly sum `v' if treat == 0
+    local m0 = r(mean)
+    local sd = sqrt((`s1' + r(Var)) / 2)
+    quietly sum `v' if treat == 1 & _support == 1
+    local mt = r(mean)
+    quietly sum `v' if treat == 0 & _weight > 0 & _weight < . [aw = _weight]
+    local mp = r(mean)
+    quietly sum `v' if treat == 0 [aw = w_att]
+    local mw = r(mean)
+    mat B = nullmat(B) \ (`k', 100*(`m1' - `m0')/`sd', 100*(`mt' - `mp')/`sd', 100*(`m1' - `mw')/`sd')
+}
+preserve
+clear
+svmat B, names(col)
+rename (c1 c2 c3 c4) (bien truoc psm ipw)
+* Nhãn trục tung = tên biến (định nghĩa sau clear vì clear xóa cả nhãn giá trị)
+local k = `nv' + 1
+foreach v of global X {
+    local --k
+    label define bienlb `k' "`v'", add
+}
+label values bien bienlb
+twoway (scatter bien truoc, msymbol(O) mcolor(red)) ///
+       (scatter bien psm, msymbol(D) mcolor(green)) ///
+       (scatter bien ipw, msymbol(T) mcolor(blue)), ///
+       xline(-10 10, lpattern(dash) lcolor(gray)) xline(0, lcolor(black)) ///
+       ylabel(1(1)`nv', valuelabel angle(0)) ///
+       legend(order(1 "Trước khi ghép" 2 "Sau PSM (caliper)" 3 "Sau IPW")) ///
+       title("Cân bằng biến trước và sau khi điều chỉnh") ///
+       xtitle("Độ lệch chuẩn hóa (%)") ytitle("")
+restore
 
 * ------------------------------------------------------------------------------
 * BƯỚC 4B. MAHALANOBIS DISTANCE MATCHING (MDM)
@@ -210,3 +261,34 @@ matrix rownames R = "RCT" "So_sanh_tho" "OLS_co_X" ///
     "MDM_1NN" "MDM_biasadj" "MDM_5NN_bias" ///
     "PSM_DiD" "IPW_DiD" "DR_DiD" "MDM_DiD_bias" "DiD_khong_TS"
 matlist R, format(%9.0f)
+
+* --- BIỂU ĐỒ: so sánh mọi ước lượng với đáp án RCT (forest plot) ---
+* Mỗi chấm là một ước lượng, thanh ngang là khoảng tin cậy 95%,
+* đường đỏ thẳng đứng là đáp án RCT. Bỏ dòng "so sánh thô" (-8.498) để trục không bị kéo giãn.
+local tenr : rownames R
+preserve
+clear
+svmat R, names(col)
+rename (Uoc_luong SE Lech_RCT) (est se lech)
+gen ord = _n
+drop if ord == 2
+gen pp = _N - _n + 1
+gen lo = est - 1.96 * se
+gen hi = est + 1.96 * se
+local k = 0
+foreach t of local tenr {
+    local ++k
+    if `k' != 2 {
+        quietly sum pp if ord == `k'
+        label define pplb `=r(mean)' "`t'", add
+    }
+}
+label values pp pplb
+twoway (rcap lo hi pp, horizontal lcolor(gs8)) ///
+       (scatter pp est if ord > 1, msymbol(O) mcolor(navy)) ///
+       (scatter pp est if ord == 1, msymbol(D) mcolor(red)), ///
+       xline($rct, lcolor(red) lpattern(dash)) ///
+       ylabel(1(1)`=_N', valuelabel angle(0)) legend(off) ///
+       title("Mỗi phương pháp cách đáp án RCT bao xa?") ///
+       xtitle("Ước lượng ATET (USD) và KTC 95%; đường đỏ = RCT") ytitle("")
+restore
