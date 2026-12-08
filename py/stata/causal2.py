@@ -542,6 +542,10 @@ def _csdid_estat(ip, sub, p):
         title = 'ATT by group'
     elif sub.startswith('ev'):
         es = sorted(set(c['e'] for c in cells))
+        wopt = p.opts.get('window') if p is not None and getattr(p, 'opts', None) is not None else None
+        if wopt:
+            lo_, hi_ = [float(x) for x in re.split(r'[\s,]+', wopt.strip()) if x][:2]
+            es = [e for e in es if lo_ <= e <= hi_]
         rows = []
         for e in es:
             att, IF = _agg(cells, lambda c, e=e: c['e'] == e, G, n)
@@ -984,21 +988,40 @@ def cmd_ritest(ip, cmd, rest, by, inner=None):
             vals = orig[cinv == k]
             vals = vals[~np.isnan(vals)]
             tr_cl[k] = vals[0] if len(vals) else np.nan
+    # strata: permutation happens only within each stratum
+    st_obs = None
+    if strata:
+        svar = d.resolve(strata)
+        sv = d.cols[svar]
+        st_obs = np.where(np.isnan(sv.astype(float)) if sv.dtype != object else np.zeros(d.n, bool), -1e18, sv)
+        n_strata = len(np.unique(st_obs[~np.isnan(orig)]))
+        if clv:
+            st_cl = np.full(len(ucl), np.nan)
+            for k in range(len(ucl)):
+                vals = st_obs[cinv == k]
+                st_cl[k] = vals[0] if len(vals) else np.nan
+
+    def _perm_within(vals, groups):
+        out = vals.copy()
+        ok = ~np.isnan(vals)
+        if groups is None:
+            out[ok] = rng.permutation(vals[ok])
+            return out
+        for g in np.unique(groups[ok]):
+            ix = np.flatnonzero(ok & (groups == g))
+            out[ix] = rng.permutation(vals[ix])
+        return out
     cnt = np.zeros(len(exprs))
     nvalid = np.zeros(len(exprs))
     ip.txt(f'\nResampling replications ({reps})\n')
     try:
         for r in range(reps):
             if clv:
-                ok = ~np.isnan(tr_cl)
-                perm = tr_cl.copy()
-                perm[ok] = rng.permutation(tr_cl[ok])
+                perm = _perm_within(tr_cl, st_cl if strata else None)
                 new = perm[cinv]
                 new = np.where(np.isnan(orig), np.nan, new)
             else:
-                new = orig.copy()
-                idx = np.flatnonzero(~np.isnan(orig))
-                new[idx] = rng.permutation(orig[idx])
+                new = _perm_within(orig, st_obs)
             d.cols[rv] = new
             ip.quiet += 1
             try:
@@ -1026,7 +1049,10 @@ def cmd_ritest(ip, cmd, rest, by, inner=None):
         ip.txt(f'{"_pm_" + str(k + 1):>13}:  {x}\n')
     ip.txt(f'  res. var(s):  {rv}\n   Resampling:  Permuting {rv}\n')
     ip.txt(f'Clust. var(s):  {clv or "__000001"}\n     Clusters:  {len(ucl) if clv else int((~np.isnan(orig)).sum())}\n')
-    ip.txt('Strata var(s):  none\n       Strata:  1\n\n')
+    if strata:
+        ip.txt(f'Strata var(s):  {svar}\n       Strata:  {n_strata}\n\n')
+    else:
+        ip.txt('Strata var(s):  none\n       Strata:  1\n\n')
     ip.txt('-' * 78 + '\n')
     ip.txt(f'{"T":<12} |     T(obs)       c       n   p=c/n   SE(p) [95% Conf. Interval]\n')
     ip.txt('-' * 13 + '+' + '-' * 64 + '\n')

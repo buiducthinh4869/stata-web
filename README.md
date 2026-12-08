@@ -16,6 +16,19 @@ Ngoài ra có các mô hình phi tuyến poisson, nbreg, ppmlhdfe, tobit, ologit
 
 Lưu ý: Stata Web chỉ là công cụ mô phỏng Stata phục vụ học tập, không thay thế được phần mềm Stata. Mọi kết quả chỉ mang tính tham khảo; người dùng tự chịu trách nhiệm kiểm tra lại bằng Stata trước khi đưa vào nghiên cứu, luận văn hay công bố. Stata Web không chịu trách nhiệm về việc sử dụng kết quả.
 
+## Do-file mẫu
+Bảy do-file trong `examples/do`, đều dùng dữ liệu thật tải trực tiếp từ GitHub (không cần mô phỏng hay tải file lên):
+
+| File | Nội dung | Dữ liệu |
+|---|---|---|
+| `1_Stata_co_ban_auto.do` | Các lệnh Stata cơ bản | auto.dta |
+| `2_RCT_Thornton2008_HIV.do` | RCT: cân bằng, ATE, dose-response, randomization inference | Thornton (2008, AER) |
+| `3_DID_Castle_Doctrine.do` | DiD 2x2, TWFE, event study, Callaway–Sant'Anna | Cheng & Hoekstra (2013, JHR) |
+| `4_IV_Card1995.do` | IV/2SLS, giai đoạn 1, Wald, kiểm định sau IV | Card (1995) |
+| `5_RDD_Senate.do` | RDD: rdplot, rdrobust, băng thông, rddensity, placebo | Lee (2008); Cattaneo et al. (2015) |
+| `6_SCM_California_Prop99.do` | SCM: synth2, placebo không gian/thời gian, leave-one-out | Abadie et al. (2010, JASA) |
+| `7_Matching_LaLonde_PSM_MDM_DiD.do` | PSM, kernel, IPW, DR, Mahalanobis, matching + DiD | LaLonde (1986); Dehejia & Wahba (1999) |
+
 ## Giới hạn
 - Hỗ trợ khoảng 210 lệnh có trong bộ do-file mẫu (thư mục `examples/do`), không phải toàn bộ Stata.
 - Bộ sinh số ngẫu nhiên khác Stata: dữ liệu mô phỏng bằng `rnormal`/`runiform` cho kết quả gần nhưng không trùng từng chữ số.
@@ -31,5 +44,5 @@ Lưu ý: Stata Web chỉ là công cụ mô phỏng Stata phục vụ học tậ
 
 ## Phát triển
 - Engine: `py/stata/` (thông dịch do-file, quản lý dữ liệu, ước lượng, đồ thị). `py/rdpkg/`: phần tính toán của gói rdrobust/rddensity (GPL-3.0, Calonico, Cattaneo, Farrell, Titiunik; Cattaneo, Jansson, Ma).
-- Chạy thử một do-file trên máy: `python3 tests/run_do.py examples/do/RDD_sample_dofile.do /tmp/work`
+- Chạy thử một do-file trên máy: `python3 tests/run_do.py examples/do/5_RDD_Senate.do /tmp/work`
 - Sau khi sửa engine: `python3 tools_build.py` để tạo lại `py.zip`.

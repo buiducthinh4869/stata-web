@@ -1300,12 +1300,12 @@ def estat_endogenous(ip):
         idx = list(range(k - ke, k))
         bb = bu[idx]
         Fr = float(bb @ np.linalg.pinv(Vr[np.ix_(idx, idx)]) @ bb) / ke
-        # robust score (Wooldridge 1995)
-        Zf = np.column_stack([iv.Z, iv.X1])
-        b2, e2, Xh, A = tsls(iv.y, X, Zf)
-        Yhat = Xh[:, :iv.Y2.shape[1]]
-        R = _partial(V2, np.column_stack([iv.X1, Yhat]))
-        U = R * e2[:, None]
+        # robust score (Wooldridge 1995): estimated under H0 (endogenous regressors exogenous),
+        # i.e. OLS residuals, with the first-stage residuals partialled on all regressors
+        b_ols = np.linalg.lstsq(X, iv.y, rcond=None)[0]
+        e_ols = iv.y - X @ b_ols
+        R = _partial(V2, X)
+        U = R * e_ols[:, None]
         if groups is not None:
             Gs = int(groups.max()) + 1
             S = np.zeros((Gs, U.shape[1]))
@@ -2001,14 +2001,41 @@ def _estat_overid(ip):
         ip.txt('\n  Tests of overidentifying restrictions:\n  (model is exactly identified)\n')
         return
     n = iv.n
+    df = L1 - ke
+    if getattr(iv, 'vce', 'ols') in ('robust', 'cluster'):
+        # Wooldridge (1995) robust score test: regress df of the excluded instruments on the
+        # exogenous regressors and the fitted endogenous regressors, interact with 2SLS residuals
+        Yhat = Zf @ np.linalg.lstsq(Zf, iv.Y2, rcond=None)[0]
+        Rq = _partial(iv.Z[:, :df], np.column_stack([iv.X1, Yhat]))
+        U = Rq * e[:, None]
+        if iv.vce == 'cluster' and getattr(iv, 'cluster', None) is not None:
+            Gs = int(iv.cluster.max()) + 1
+            Sg = np.zeros((Gs, U.shape[1]))
+            np.add.at(Sg, iv.cluster, U)
+            U = Sg
+        ones = np.ones(U.shape[0])
+        cf = np.linalg.lstsq(U, ones, rcond=None)[0]
+        S = U.shape[0] - float(np.sum((ones - U @ cf) ** 2))
+        ip.txt('\n  Test of overidentifying restrictions:\n\n  Score chi2(' + str(df) + ')                 =  ')
+        ip.res(f'{S:.5g}')
+        ip.txt('  (p = ')
+        ip.res(f'{sps.chi2.sf(S, df):.4f}')
+        ip.txt(')\n')
+        ip.set_r(scalars={'score': S, 'p_score': sps.chi2.sf(S, df), 'df': df})
+        return
     Pe = Zf @ np.linalg.lstsq(Zf, e, rcond=None)[0]
     S = n * float(e @ Pe) / float(e @ e)
-    df = L1 - ke
+    B = S * (n - Zf.shape[1]) / (n - S)
     ip.txt('\n  Tests of overidentifying restrictions:\n\n  Sargan (score) chi2(' + str(df) + ') = ')
     ip.res(f'{S:.5g}')
     ip.txt('  (p = ')
     ip.res(f'{sps.chi2.sf(S, df):.4f}')
+    ip.txt(')\n  Basmann chi2(' + str(df) + ')        = ')
+    ip.res(f'{B:.5g}')
+    ip.txt('  (p = ')
+    ip.res(f'{sps.chi2.sf(B, df):.4f}')
     ip.txt(')\n')
+    ip.set_r(scalars={'sargan': S, 'p_sargan': sps.chi2.sf(S, df), 'basmann': B, 'p_basmann': sps.chi2.sf(B, df), 'df': df})
 
 
 def _estat_summarize(ip, est):
@@ -2141,8 +2168,35 @@ def cmd_margins(ip, cmd, rest, by):
         over_var = d.resolve(over_terms[0].replace('i.', ''))
         lv = est.get('levels', {}).get(over_var) or sorted(np.unique(d.cols[over_var][sample]).tolist())
         scen = [({over_var: np.full(d.n, l)}, l) for l in lv]
-    xvar = d.resolve(dydx) if dydx else None
     bmap = {canon_coef(n): i for i, n in enumerate(names)}
+    # dydx(): one or several variables, or * / _all = every continuous regressor
+    xvars = []
+    if dydx:
+        toks = dydx.split()
+        if any(t in ('*', '_all', '_continuous') for t in toks):
+            xvars = [v for v in d.vars if v in bmap and v != est.get('depvar')]
+        else:
+            xvars = [d.resolve(t.replace('c.', '')) for t in d.expand_varlist(toks)]
+    xvar = xvars[0] if xvars else None
+    if len(xvars) > 1 and (over_terms or at):
+        raise StataError('several dydx() variables together with over/at are not supported in web emulator', 198)
+    # prediction scale: probability after logit/probit (Stata default), linear otherwise
+    link = est.get('cmd') if est.get('cmd') in ('logit', 'probit') and not p.opts.has('predict') else None
+
+    def Fp(xb):
+        if link == 'logit':
+            return 1.0 / (1.0 + np.exp(-xb))
+        if link == 'probit':
+            return sps.norm.cdf(xb)
+        return xb
+
+    def fp(xb):
+        if link == 'logit':
+            e_ = 1.0 / (1.0 + np.exp(-xb))
+            return e_ * (1 - e_)
+        if link == 'probit':
+            return sps.norm.pdf(xb)
+        return np.ones_like(xb)
 
     def grad_rows(override):
         cols, _ = build_design(ip, d, est['rhs_tokens'], np.ones(d.n, dtype=bool), override=override,
@@ -2156,21 +2210,44 @@ def cmd_margins(ip, cmd, rest, by):
             G[:, bmap['_cons']] = 1.0
         return G
     results = []
-    for ov, lab in scen:
-        if xvar:
-            x0 = d.cols[xvar].astype(float)
+    bb = np.asarray(b, dtype=float)
+    VV = np.asarray(V, dtype=float)
+
+    def one(ov, xv):
+        if xv:
+            x0 = d.cols[xv].astype(float)
             h = 1e-4 * (np.nanstd(x0[sample]) + 1e-8)
             ov1 = dict(ov)
             ov2 = dict(ov)
-            ov1[xvar] = (ov.get(xvar, x0)) + h
-            ov2[xvar] = (ov.get(xvar, x0)) - h
-            Gd = (grad_rows(ov1) - grad_rows(ov2)) / (2 * h)
+            ov1[xv] = (ov.get(xv, x0)) + h
+            ov2[xv] = (ov.get(xv, x0)) - h
+            G1, G2 = grad_rows(ov1)[sample], grad_rows(ov2)[sample]
+            if link is None:
+                g = ((G1 - G2) / (2 * h)).mean(axis=0)
+                val = float(g @ bb)
+            else:
+                xb1, xb2 = G1 @ bb, G2 @ bb
+                val = float(((Fp(xb1) - Fp(xb2)) / (2 * h)).mean())
+                g = ((fp(xb1)[:, None] * G1 - fp(xb2)[:, None] * G2) / (2 * h)).mean(axis=0)
         else:
-            Gd = grad_rows(ov)
-        g = Gd[sample].mean(axis=0)
-        val = float(g @ b)
-        se = math.sqrt(max(float(g @ V @ g), 0))
-        results.append((lab, val, se))
+            G = grad_rows(ov)[sample]
+            if link is None:
+                g = G.mean(axis=0)
+                val = float(g @ bb)
+            else:
+                xb = G @ bb
+                val = float(Fp(xb).mean())
+                g = (fp(xb)[:, None] * G).mean(axis=0)
+        se = math.sqrt(max(float(g @ VV @ g), 0))
+        return val, se
+    if len(xvars) > 1:
+        for xv in xvars:
+            val, se = one({}, xv)
+            results.append((xv, val, se))
+    else:
+        for ov, lab in scen:
+            val, se = one(ov, xvar)
+            results.append((lab, val, se))
     stat = est.get('stat', 't')
     crit = sps.t.ppf(0.975, df_r) if stat == 't' and df_r else sps.norm.ppf(0.975)
     N = int(sample.sum())
@@ -2180,10 +2257,10 @@ def cmd_margins(ip, cmd, rest, by):
     if est.get('vce') in ('robust', 'cluster'):
         ip.txt('Model VCE: Robust\n')
     else:
-        ip.txt('Model VCE: OLS\n')
-    ip.txt('\nExpression: Linear prediction, predict()\n')
+        ip.txt('Model VCE: ' + ('OIM' if link else 'OLS') + '\n')
+    ip.txt('\nExpression: ' + ('Pr(' + str(est.get('depvar')) + '), predict()' if link else 'Linear prediction, predict()') + '\n')
     if xvar:
-        ip.txt(f'dy/dx wrt:  {xvar}\n')
+        ip.txt(f'dy/dx wrt:  {" ".join(xvars)}\n')
     if at_list:
         ip.txt('\n')
         for k, (v, val) in enumerate(at_list, 1):
@@ -2205,6 +2282,8 @@ def cmd_margins(ip, cmd, rest, by):
             rl = f'{rl[:10]:>11} '
         elif at_list:
             rl = f'{k:>11} '
+        elif len(xvars) > 1:
+            rl = abbrev(lab, 12)
         else:
             rl = abbrev(xvar, 12) if xvar else '_cons'
         t = val / se if se > 0 else np.nan

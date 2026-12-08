@@ -9,8 +9,8 @@ warnings.filterwarnings("ignore", category=DeprecationWarning)
 from functools import lru_cache
 import numpy as np
 from scipy.stats import norm
-import sympy
-from sympy.abc import x, y
+# sympy was imported here only for the symbols x, y, which every function shadows with its
+# own arguments; dropped so the package runs in Pyodide without sympy
 import math
 import scipy.integrate as integrate
 from numpy.linalg import inv

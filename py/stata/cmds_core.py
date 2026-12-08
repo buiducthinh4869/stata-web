@@ -397,8 +397,8 @@ def _matrix_expr(ip, s):
         return E.Matrix(np.array([[float(v)]]))
     if s.startswith('('):
         body = s[1:-1]
-        rows = [r for r in body.split('\\')]
-        arr = [[float(ip.eval_scalar(x)) for x in r.split(',')] for r in rows]
+        rows = _split_mat_top(body, '\\')
+        arr = [[float(ip.eval_scalar(x)) for x in _split_mat_top(r, ',')] for r in rows]
         return E.Matrix(np.array(arr))
     m = re.match(r"^([A-Za-z_]\w*)'$", s)
     if m:

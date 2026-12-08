@@ -9,23 +9,12 @@
   "synth_smoking.dta"
  ],
  "do": [
-  "DID_sample_do_file.do",
-  "DID_sample_dofile.do",
-  "DID_time_vary_treatment_sample_dofile.do",
-  "IV_sample_dofile.do",
-  "Matching_LaLonde_PSM_MDM_DiD.do",
-  "PSM_DID_sample_dofile.do",
-  "PSM_sample_dofile.do",
-  "RCT_sample_dofile.do",
-  "RDD_sample_dofile.do",
-  "Synthetic_DID_sample_dofile.do",
-  "Synthetic_contol_method_sample_dofile.do",
-  "buoi1_stata_mau.do",
-  "buoi2_stata_mau.do",
-  "ddk2011_rct_core.do",
-  "psm_cattaneo2.do",
-  "rdd_senate.do",
-  "rpt_iv_buoi4.do",
-  "scm_california.do"
+  "1_Stata_co_ban_auto.do",
+  "2_RCT_Thornton2008_HIV.do",
+  "3_DID_Castle_Doctrine.do",
+  "4_IV_Card1995.do",
+  "5_RDD_Senate.do",
+  "6_SCM_California_Prop99.do",
+  "7_Matching_LaLonde_PSM_MDM_DiD.do"
  ]
 }
