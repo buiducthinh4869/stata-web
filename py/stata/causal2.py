@@ -34,7 +34,14 @@ def _simplex_ls(A, b, Vd=None):
     lam = 1e4 * scale
     A2 = np.vstack([A, lam * np.ones((1, A.shape[1]))])
     b2 = np.concatenate([b, [lam]])
-    w, _ = nnls(A2, b2, maxiter=5000)
+    try:
+        w, _ = nnls(A2, b2, maxiter=max(5000, 50 * A2.shape[1]))
+    except RuntimeError:
+        # older SciPy builds (e.g. Pyodide) can stop on iterations for this badly scaled
+        # penalty problem: fall back to bounded-variable least squares
+        from scipy.optimize import lsq_linear
+        w = lsq_linear(A2, b2, bounds=(0, np.inf), method='bvls', max_iter=10000).x
+        w = np.clip(w, 0, None)
     s_ = w.sum()
     if s_ > 0:
         w = w / s_
