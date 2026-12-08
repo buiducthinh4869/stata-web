@@ -510,10 +510,10 @@ def cmd_matlist(ip, cmd, rest, by):
     ip.txt('\n')
     for j0 in range(0, c, 6):
         cols = range(j0, min(c, j0 + 6))
-        ip.txt(' ' * (rw + 3) + ''.join(f'{M.colnames[j][:w]:>{w + 1}}' for j in cols) + '\n')
-        ip.txt('-' * (rw + 2) + '+' + '-' * ((w + 1) * len(cols) + 1) + '\n')
+        ip.txt(' ' * (rw + 1) + '|' + ''.join(f'{M.colnames[j][:w]:>{w + 1}}' for j in cols) + '\n')
+        ip.txt('-' * (rw + 1) + '+' + '-' * ((w + 1) * len(cols) + 1) + '\n')
         for i in range(r):
-            ip.txt(f'{M.rownames[i]:>{rw}} | ')
+            ip.txt(f'{M.rownames[i]:>{rw}} |')
             ip.res(''.join(f'{fmt_num(M.a[i, j], f).strip():>{w + 1}}' for j in cols) + '\n')
 
 

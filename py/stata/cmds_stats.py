@@ -388,6 +388,42 @@ def cmd_tabstat(ip, cmd, rest, by):
                 'var': x.var(ddof=1) if x.size > 1 else np.nan, 'iqr': _stata_pctile(x, 75) - _stata_pctile(x, 25),
                 'cv': x.std(ddof=1) / x.mean() if x.size > 1 else np.nan,
                 'semean': x.std(ddof=1) / np.sqrt(x.size) if x.size > 1 else np.nan}.get(st, np.nan)
+    if byv and len(vars_) > 1 and not (p.opts.get('columns') or p.opts.get('col') or '').strip().lower().startswith('s'):
+        bx = d.cols[byv]
+        lv = _levels(d, byv, bx[base], False)
+        statnm = {'mean': 'Mean', 'sd': 'SD', 'n': 'N', 'count': 'N', 'min': 'Min', 'max': 'Max', 'sum': 'Sum',
+                  'median': 'p50', 'p50': 'p50', 'p25': 'p25', 'p75': 'p75', 'var': 'Variance', 'range': 'Range',
+                  'iqr': 'IQR', 'cv': 'CV', 'semean': 'SE(mean)'}
+        ip.txt(f'\nSummary statistics: {", ".join(statnm.get(st, st) for st in stats)}\n'
+               f'Group variable: {byv} {("(" + d.varlab[byv] + ")") if byv in d.varlab else ""}\n')
+        for j0 in range(0, len(vars_), 8):
+            vs = vars_[j0:j0 + 8]
+            w = 10 * len(vs)
+            ip.txt(f'\n{abbrev(byv, 8):>8} |' + ''.join(f'{abbrev(v, 9):>10}' for v in vs) + '\n')
+            ip.txt('-' * 9 + '+' + '-' * w + '\n')
+            for l, s_ in [(l, base & (bx == l)) for l in lv] + [('__total__', base)]:
+                if l == '__total__':
+                    ip.txt('-' * 9 + '+' + '-' * w + '\n')
+                for k, st in enumerate(stats):
+                    lab = ('Total' if l == '__total__' else _lab(d, byv, l)[:8]) if k == 0 else ''
+                    ip.txt(f'{lab:>8} |')
+                    ip.res(''.join(f'{g_fmt(calc(d.cols[v][s_], st), 9):>10}' for v in vs) + '\n')
+            ip.txt('-' * 9 + '-' * (w + 1) + '\n')
+        return
+    if byv and len(vars_) > 1:   # columns(statistics): one row per variable within each group
+        bx = d.cols[byv]
+        lv = _levels(d, byv, bx[base], False)
+        ip.txt(f'\nSummary for variables: {" ".join(vars_)}\nGroup variable: {byv} {("(" + d.varlab[byv] + ")") if byv in d.varlab else ""}\n\n')
+        w = 10 * len(stats)
+        ip.txt(f'{abbrev(byv, 8):<8} {"Variable":>12} |' + ''.join(f'{s_:>10}' for s_ in stats) + '\n')
+        ip.txt('-' * 22 + '+' + '-' * w + '\n')
+        for l, s_ in [(l, base & (bx == l)) for l in lv] + [('__total__', base)]:
+            for k, v in enumerate(vars_):
+                lab = ('Total' if l == '__total__' else _lab(d, byv, l)[:8]) if k == 0 else ''
+                ip.txt(f'{lab:<8} {abbrev(v):>12} |')
+                ip.res(''.join(f'{g_fmt(calc(d.cols[v][s_], st), 9):>10}' for st in stats) + '\n')
+            ip.txt('-' * 22 + '+' + '-' * w + '\n')
+        return
     if byv:
         bx = d.cols[byv]
         lv = _levels(d, byv, bx[base], False)

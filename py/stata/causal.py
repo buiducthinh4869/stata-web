@@ -675,6 +675,8 @@ def cmd_teffects(ip, cmd, rest, by):
     if sub not in ('psmatch', 'nnmatch'):
         raise StataError(f'teffects {sub} not supported in web emulator', 198)
     body = rest[len(sub):]
+    if sub == 'nnmatch':
+        return _teffects_nnmatch(ip, body)
     p = parse_command(body)
     d = ip.data
     groups = re.findall(r'\(([^()]*(?:\([^()]*\))?[^()]*)\)', p.body)
@@ -826,6 +828,209 @@ def cmd_teffects(ip, cmd, rest, by):
     ip.res(f'{max(mm_):>10}\n')
     ip.txt('-' * 78 + '\n')
     ip.txt('             |              AI robust\n')
+    ip.txt(f'{abbrev(yv):>12} | Coefficient  std. err.      z    P>|z|     [95% conf. interval]\n')
+    ip.txt('-' * 13 + '+' + '-' * 64 + '\n')
+    ip.txt(f'{stat:<12} |\n')
+    ip.txt(f'{abbrev(tv):>12} |\n')
+    if tl and cl:
+        ip.txt(f'{"(" + tl:>11}  |\n{"vs":>11}  |\n{cl + ")":>11}  |')
+    else:
+        ip.txt(f'{"(1 vs 0)":>11}  |')
+    z = tau / se if se > 0 else np.nan
+    pz = 2 * sps.norm.sf(abs(z))
+    ip.res(f'{g_fmt(tau, 9):>11}{g_fmt(se, 9):>11}{z:9.2f}{pz:8.3f}{g_fmt(tau - 1.959964 * se, 9):>13}{g_fmt(tau + 1.959964 * se, 9):>12}\n')
+    ip.txt('-' * 78 + '\n')
+
+
+# ================================================================ teffects nnmatch
+def _design(ip, p, d, toks, extra_mask):
+    """Numeric design matrix (no constant, base/collinear columns dropped) for a varlist that may
+    contain factor variables. Returns (X over full data with NaN outside mask, names, mask)."""
+    from .estim import prepare_linear
+    if not toks:
+        return np.zeros((d.n, 0)), [], extra_mask.copy()
+    first = toks[0]
+    _, _, cols, mask, _, _ = prepare_linear(ip, p, d, toks, first, extra_mask=extra_mask)
+    keep = [c for c in cols if not getattr(c, 'base', False)]
+    X = np.full((d.n, len(keep)), np.nan)
+    if keep:
+        X[mask] = np.column_stack([c.values[mask] for c in keep])
+    return X, [c.name for c in keep], mask
+
+
+def _nn_sets(Z, keys, from_idx, to_idx, m, caliper=None):
+    """For each i in from_idx: indices in to_idx of its m nearest neighbours (ties included),
+    restricted to the same exact-match key. Z already scaled so that Euclidean = chosen metric."""
+    out = [None] * len(from_idx)
+    by_key = {}
+    for j in to_idx:
+        by_key.setdefault(keys[j], []).append(j)
+    by_key = {k: np.array(v) for k, v in by_key.items()}
+    for pos, i in enumerate(from_idx):
+        cand = by_key.get(keys[i])
+        if cand is None or len(cand) == 0:
+            raise StataError(f'no exact matches for observation {i + 1}; '
+                             'use option osample() to identify all observations with deficient matches', 459)
+        if Z.shape[1]:
+            dist = np.sqrt(((Z[cand] - Z[i]) ** 2).sum(1))
+        else:
+            dist = np.zeros(len(cand))
+        k = min(m, len(cand))
+        kth = np.partition(dist, k - 1)[k - 1]
+        tol = 1e-12 * max(1.0, kth)
+        sel = dist <= kth + tol
+        if caliper is not None and kth > caliper:
+            raise StataError(f'observation {i + 1} has no matches within caliper({caliper:g})', 459)
+        out[pos] = cand[sel]
+    return out
+
+
+def _teffects_nnmatch(ip, body):
+    p = parse_command(body)
+    d = ip.data
+    groups = re.findall(r'\(([^()]*(?:\([^()]*\))?[^()]*)\)', p.body)
+    if len(groups) < 2:
+        raise StataError('teffects nnmatch syntax: teffects nnmatch (ovar omvarlist) (tvar)', 198)
+    otoks = split_top(groups[0])
+    yv = d.resolve(otoks[0])
+    xtoks = otoks[1:]
+    tv = d.resolve(split_top(groups[1].split(',')[0])[0])
+    o = p.opts
+    atet = o.has('atet')
+    M = int(_num_opt(o.get('nneighbor', 2), 1)) if o.has('nneighbor', 2) else 1
+    metric = (o.get('metric') or 'mahalanobis').strip().lower()
+    etoks = split_top(o.get('ematch') or '')
+    btoks = split_top(o.get('biasadj') or '')
+    cal = _num_opt(o.get('caliper'), None) if o.has('caliper') else None
+    vce_raw = (o.get('vce') or 'robust').strip()
+    iid = vce_raw.lower().startswith('iid')
+    vm = re.search(r'nn\(\s*(\d+)\s*\)', vce_raw)
+    H = int(vm.group(1)) if vm else 2
+    if not xtoks:
+        raise StataError('too few covariates specified', 102)
+    base = ip.mark(p) & ~np.isnan(d.cols[yv]) & ~np.isnan(d.cols[tv])
+    pp = parse_command('')
+    Xm, xnames, base = _design(ip, pp, d, xtoks, base)
+    Xe, enames, base = _design(ip, pp, d, etoks, base)
+    Xb, bnames, base = _design(ip, pp, d, btoks, base)
+    tvals = d.cols[tv][base]
+    lv = np.unique(tvals)
+    if len(lv) != 2:
+        raise StataError(f'{tv} must have exactly two levels', 450)
+    ctl, trt = lv[0], lv[1]
+    idx_all = np.flatnonzero(base)
+    n = len(idx_all)
+    y = d.cols[yv][base].astype(float)
+    T = tvals == trt
+    # distance uses all omvarlist covariates (exact-matched ones are equal within a match cell,
+    # but they still enter the scaling matrix S, as in Stata)
+    Xd = Xm[base]
+    Ee = Xe[base]
+    keys = [tuple(r) for r in Ee] if Ee.shape[1] else [()] * n
+    if Xd.shape[1]:
+        if metric.startswith('euc'):
+            S = np.eye(Xd.shape[1])
+        else:
+            S = np.atleast_2d(np.cov(Xd, rowvar=False))
+            if metric.startswith('iva'):
+                S = np.diag(np.diag(S))
+        ev, evec = np.linalg.eigh(S)
+        keepv = ev > 1e-12 * max(ev.max(), 1e-300)
+        Wh = evec[:, keepv] / np.sqrt(ev[keepv])   # S^{-1/2} on the non-degenerate subspace
+        Z = Xd @ Wh
+    else:
+        Z = Xd
+    idx1 = np.flatnonzero(T)
+    idx0 = np.flatnonzero(~T)
+    N1 = len(idx1)
+    m10 = _nn_sets(Z, keys, idx1, idx0, M, cal)          # treated -> controls
+    m01 = None if atet else _nn_sets(Z, keys, idx0, idx1, M, cal)
+    # K_M weights: sum of 1/|J(j)| over units that use i as a match
+    Kw = np.zeros(n)
+    Kw2 = np.zeros(n)
+    pairs = list(zip(idx1, m10)) + ([] if atet else list(zip(idx0, m01)))
+    for i, js in pairs:
+        Kw[js] += 1.0 / len(js)
+        Kw2[js] += 1.0 / len(js) ** 2
+    # bias adjustment: weighted OLS of y on biasadj vars within each treatment group, weights K_M
+    XB = Xb[base]
+    beta = {}
+    if XB.shape[1]:
+        for g, gm in ((0, ~T), (1, T)):
+            w = Kw[gm]
+            Xg = np.column_stack([XB[gm], np.ones(int(gm.sum()))])
+            sw = np.sqrt(w)
+            beta[g] = np.linalg.lstsq(Xg * sw[:, None], y[gm] * sw, rcond=None)[0][:-1]
+
+    def impute(i, js, g):
+        """Imputed potential outcome of group g for unit i from matches js (in group g)."""
+        v = y[js].mean()
+        if g in beta:
+            v += float((XB[i] - XB[js].mean(0)) @ beta[g])
+        return v
+    y1 = y.copy()
+    y0 = y.copy()
+    for i, js in zip(idx1, m10):
+        y0[i] = impute(i, js, 0)
+    if not atet:
+        for i, js in zip(idx0, m01):
+            y1[i] = impute(i, js, 1)
+    tau = float(np.mean(y1[idx1] - y0[idx1])) if atet else float(np.mean(y1 - y0))
+    # conditional variance sigma^2(X_i, W_i): match within own group (H neighbours)
+    need = np.flatnonzero(Kw > 0) if atet else np.arange(n)
+    if atet:
+        need = np.union1d(need, idx1) if iid else need
+    sig2 = np.full(n, np.nan)
+    for grp in (idx1, idx0):
+        gi = np.intersect1d(need, grp)
+        if not len(gi):
+            continue
+        for i in gi:
+            cand = grp[[keys[j] == keys[i] for j in grp]] if Ee.shape[1] else grp
+            cand = cand[cand != i]
+            if not len(cand):
+                sig2[i] = 0.0
+                continue
+            dist = np.sqrt(((Z[cand] - Z[i]) ** 2).sum(1)) if Z.shape[1] else np.zeros(len(cand))
+            k = min(H, len(cand))
+            kth = np.partition(dist, k - 1)[k - 1]
+            js = cand[dist <= kth + 1e-12 * max(1.0, kth)]   # H nearest, ties included
+            # Stata: sample variance of the unit and its within-group matches
+            sig2[i] = np.var(np.r_[y[i], y[js]], ddof=1)
+    if iid:
+        s2 = np.nanmean(sig2[need]) if len(need) else 0.0
+        sig2 = np.where(np.isnan(sig2), s2, s2)
+    if atet:
+        V = np.sum((y1[idx1] - y0[idx1] - tau) ** 2) + np.sum(np.nan_to_num((Kw[idx0] ** 2 - Kw2[idx0]) * sig2[idx0]))
+        V /= N1 ** 2
+    else:
+        # Abadie-Imbens (2006) with ties: (1+K)^2 sigma^2 from the conditional variance, minus the
+        # (1+K') sigma^2 bias of the squared-residual term  ->  K^2 + 2K - K'
+        V = np.sum((y1 - y0 - tau) ** 2) + np.sum((Kw ** 2 + 2 * Kw - Kw2) * sig2)
+        V /= n ** 2
+    V = max(float(V), 0.0)
+    se = math.sqrt(V)
+    tl, cl = d.value_text(tv, trt), d.value_text(tv, ctl)
+    stat = 'ATET' if atet else 'ATE'
+    nm = [len(js) for _, js in pairs]
+    est = {'names': [f'{stat}:r1vs0.{tv}'], 'b': np.array([tau]), 'V': np.array([[V]]), 'colinfo': None,
+           'df_r': None, 'depvar': yv, 'sample': base, 'cmd': 'teffects', 'stat': 'z',
+           'scalars': {'N': n, 'n1': N1, 'n0': n - N1, 'k_nneighbor': M, 'k_nnmin': min(nm), 'k_nnmax': max(nm)},
+           'macros': {'cmd': 'teffects', 'subcmd': 'nnmatch', 'stat': stat.lower(), 'depvar': yv, 'tvar': tv,
+                      'metric': metric, 'emvarlist': ' '.join(enames), 'bavarlist': ' '.join(bnames),
+                      'vce': 'iid' if iid else 'robust', 'vcetype': '' if iid else 'AI robust'}}
+    ip.set_estimation(est)
+    mname = 'Euclidean' if metric.startswith('euc') else ('inverse variance' if metric.startswith('iva') else 'Mahalanobis')
+    ip.txt('\nTreatment-effects estimation' + f'{"Number of obs":>32}      = ')
+    ip.res(f'{comma_int(n):>10}\n')
+    ip.txt('Estimator      : nearest-neighbor matching     Matches: requested = ')
+    ip.res(f'{M:>10}\n')
+    ip.txt('Outcome model  : matching' + ' ' * 37 + 'min = ')
+    ip.res(f'{min(nm):>10}\n')
+    ip.txt(('Distance metric: ' + mname).ljust(62) + 'max = ')
+    ip.res(f'{max(nm):>10}\n')
+    ip.txt('-' * 78 + '\n')
+    ip.txt('             |' + ('              AI robust' if not iid else '') + '\n')
     ip.txt(f'{abbrev(yv):>12} | Coefficient  std. err.      z    P>|z|     [95% conf. interval]\n')
     ip.txt('-' * 13 + '+' + '-' * 64 + '\n')
     ip.txt(f'{stat:<12} |\n')

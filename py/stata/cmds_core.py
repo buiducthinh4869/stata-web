@@ -329,8 +329,54 @@ def cmd_matrix(ip, cmd, rest, by):
     raise StataError('matrix syntax not supported', 198)
 
 
+def _split_mat_top(s, sep):
+    """Split s on sep at bracket depth 0 (outside (), [] and quotes)."""
+    parts, depth, cur, q = [], 0, '', False
+    for ch in s:
+        if ch == '"':
+            q = not q
+        elif not q and ch in '([':
+            depth += 1
+        elif not q and ch in ')]':
+            depth -= 1
+        if ch == sep and depth == 0 and not q:
+            parts.append(cur)
+            cur = ''
+        else:
+            cur += ch
+    parts.append(cur)
+    return [x.strip() for x in parts]
+
+
+def _mat_join(ip, s):
+    """Row-join (A \\ B) and column-join (A , B) at top level, with nullmat() support."""
+    rows = _split_mat_top(s, '\\')
+    if len(rows) > 1:
+        blocks = [b for b in (_mat_join(ip, r) for r in rows) if b is not None]
+        if not blocks:
+            return None
+        rn = sum((list(b.rownames) for b in blocks), [])
+        return E.Matrix(np.vstack([b.a for b in blocks]), rn, list(blocks[0].colnames))
+    cols = _split_mat_top(s, ',')
+    if len(cols) > 1:
+        blocks = [b for b in (_mat_join(ip, c) for c in cols) if b is not None]
+        cn = sum((list(b.colnames) for b in blocks), [])
+        return E.Matrix(np.hstack([b.a for b in blocks]), list(blocks[0].rownames), cn)
+    m = re.match(r'^nullmat\(\s*([A-Za-z_]\w*)\s*\)$', s)
+    if m:
+        M = ip.matrices.get(m.group(1))
+        return None if M is None else E.Matrix(M.a.copy(), M.rownames, M.colnames)
+    return _matrix_expr(ip, s)
+
+
 def _matrix_expr(ip, s):
     from .progs import matrix_expr
+    if len(_split_mat_top(s, '\\')) > 1 or s.startswith('nullmat(') or (
+            len(_split_mat_top(s, ',')) > 1 and not s.startswith('(')):
+        M = _mat_join(ip, s)
+        if M is None:
+            raise StataError('matrix operators that return matrices not allowed in this context', 509)
+        return M
     try:
         return matrix_expr(ip, s)
     except StataError:
