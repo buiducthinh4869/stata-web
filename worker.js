@@ -20,12 +20,14 @@ async function init() {
   py.FS.mkdirTree('/work');
   py.FS.mkdirTree('/examples/data');
   py.FS.mkdirTree('/examples/do');
+  // cache-bust example files with the app version so a new deploy is picked up at once
+  const EXV = new URLSearchParams(self.location.search).get('v') || Date.now();
   for (const f of ex.data) {
-    const b = new Uint8Array(await (await fetch('examples/data/' + encodeURIComponent(f))).arrayBuffer());
+    const b = new Uint8Array(await (await fetch('examples/data/' + encodeURIComponent(f) + '?v=' + EXV)).arrayBuffer());
     py.FS.writeFile('/examples/data/' + f, b);
   }
   for (const f of ex.do) {
-    const t = await (await fetch('examples/do/' + encodeURIComponent(f))).text();
+    const t = await (await fetch('examples/do/' + encodeURIComponent(f) + '?v=' + EXV)).text();
     py.FS.writeFile('/examples/do/' + f, t);
   }
   self.exampleList = ex.do;
