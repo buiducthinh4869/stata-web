@@ -1,0 +1,110 @@
+* ==============================================================================
+* BUỔI CUỐI: MATCHING — PSM, CÁC BIẾN THỂ, VÀ PSM-DiD
+* Dữ liệu: LaLonde (1986) / Dehejia & Wahba (1999)
+*   - nsw_mixtape: thí nghiệm NSW (185 được đào tạo, 260 đối chứng ngẫu nhiên)
+*   - cps_mixtape: 15.992 người từ CPS (nhóm đối chứng phi thực nghiệm)
+* Ý tưởng: RCT cho ta "đáp án". Ta bỏ nhóm đối chứng ngẫu nhiên, thay bằng CPS,
+* rồi xem mỗi phương pháp matching đưa ta về gần đáp án đến đâu.
+* ==============================================================================
+clear all
+set seed 2026
+global url "https://raw.githubusercontent.com/scunning1975/mixtape/master"
+
+* ------------------------------------------------------------------------------
+* BƯỚC 1. ĐÁP ÁN TỪ RCT
+* ------------------------------------------------------------------------------
+use "$url/nsw_mixtape.dta", clear
+reg re78 treat, robust
+* -> ATT thực nghiệm ≈ 1.794 USD: con số ta muốn tái tạo
+
+* ------------------------------------------------------------------------------
+* BƯỚC 2. TẠO MẪU QUAN SÁT: NSW (được đào tạo) + CPS (đối chứng)
+* ------------------------------------------------------------------------------
+keep if treat == 1
+append using "$url/cps_mixtape.dta"
+gen age2  = age^2
+gen educ2 = educ^2
+gen u74   = (re74 == 0)
+gen u75   = (re75 == 0)
+global X "age age2 educ educ2 black hisp marr nodegree re74 re75 u74 u75"
+
+* Hai nhóm khác nhau thế nào trước can thiệp?
+tabstat age educ black marr nodegree re74 re75 if treat == 1, stat(mean)
+tabstat age educ black marr nodegree re74 re75 if treat == 0, stat(mean)
+
+* So sánh thô và OLS có kiểm soát
+reg re78 treat, robust
+reg re78 treat $X, robust
+
+* ------------------------------------------------------------------------------
+* BƯỚC 3. PROPENSITY SCORE VÀ VÙNG HỖ TRỢ CHUNG
+* ------------------------------------------------------------------------------
+logit treat $X
+predict ps, pr
+sum ps if treat == 1
+sum ps if treat == 0
+* PS của CPS dồn sát 0 nên vẽ trên thang log-odds cho dễ nhìn
+gen lps = ln(ps / (1 - ps))
+twoway (kdensity lps if treat == 1, lcolor(red)) (kdensity lps if treat == 0, lcolor(blue)), ///
+    legend(label(1 "NSW (được đào tạo)") label(2 "CPS (đối chứng)")) ///
+    title("Phân phối propensity score (log-odds)") xtitle("ln[ps/(1-ps)]")
+
+* ------------------------------------------------------------------------------
+* BƯỚC 4. CÁC CÁCH MATCHING / REWEIGHTING
+* ------------------------------------------------------------------------------
+* (a) PSM 1 láng giềng gần nhất, SE Abadie–Imbens
+teffects psmatch (re78) (treat $X), atet
+
+* (b) PSM 5 láng giềng
+teffects psmatch (re78) (treat $X), atet nneighbor(5)
+
+* (c) PSM có caliper + common support, rồi kiểm tra cân bằng
+psmatch2 treat $X, outcome(re78) logit neighbor(1) caliper(0.01) common
+pstest $X, both
+
+* (d) Kernel matching
+kmatch ps treat $X (re78)
+
+* (e) IPW cho ATT: trọng số đối chứng = ps/(1-ps)
+gen w_att = cond(treat == 1, 1, ps/(1 - ps))
+reg re78 treat [pw = w_att]
+
+* (f) Doubly robust: IPW + hồi quy có biến kiểm soát
+reg re78 treat $X [pw = w_att]
+
+* ------------------------------------------------------------------------------
+* BƯỚC 5. PSM-DiD: matching trên THAY ĐỔI thu nhập (1975 -> 1978)
+* ------------------------------------------------------------------------------
+* Lấy chênh lệch loại bỏ khác biệt cố định giữa hai nhóm; Smith & Todd (2005)
+gen dre = re78 - re75
+teffects psmatch (dre) (treat $X), atet
+reg dre treat [pw = w_att]
+reg dre treat $X [pw = w_att]
+
+* --- Cách viết dạng panel giống do-file mẫu PSM_DID: TWFE có trọng số IPW ---
+preserve
+gen id = _n
+keep id treat w_att re74 re75 re78
+reshape long re, i(id) j(year)
+replace year = 1900 + year
+gen post = (year == 1978)
+gen treat_post = treat * post
+xtset id year
+* DiD thường (không trọng số) và PSM-DiD (trọng số IPW), chỉ dùng 1975 và 1978
+xtreg re treat_post i.post if year != 1974, fe vce(cluster id)
+xtreg re treat_post i.post if year != 1974 [pw = w_att], fe vce(cluster id)
+
+* --- Đồ thị xu hướng: NSW vs CPS gốc vs CPS sau khi gán trọng số ---
+gen rew = re * w_att
+bysort treat year: egen num = total(rew)
+bysort treat year: egen den = total(w_att)
+gen m_w = num / den
+bysort treat year: egen m_raw = mean(re)
+collapse (mean) m_w m_raw, by(treat year)
+twoway (connected m_raw year if treat == 1, lcolor(red)) ///
+       (connected m_raw year if treat == 0, lcolor(gray) lpattern(dash)) ///
+       (connected m_w year if treat == 0, lcolor(blue)), ///
+       xline(1976.5, lpattern(dot)) xlabel(1974 1975 1978) ///
+       legend(order(1 "NSW (được đào tạo)" 2 "CPS gốc" 3 "CPS có trọng số PSM")) ///
+       title("Thu nhập trung bình 1974–1978") ytitle("USD") xtitle("Năm")
+restore

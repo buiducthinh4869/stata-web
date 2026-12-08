@@ -14,6 +14,7 @@
   "DID_time_vary_treatment_sample_dofile.do",
   "IV_sample_dofile.do",
   "PSM_DID_sample_dofile.do",
+  "PSM_LaLonde_sample_dofile.do",
   "PSM_sample_dofile.do",
   "RCT_sample_dofile.do",
   "RDD_sample_dofile.do",
