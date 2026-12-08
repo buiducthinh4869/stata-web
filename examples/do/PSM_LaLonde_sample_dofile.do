@@ -14,6 +14,22 @@ global url "https://raw.githubusercontent.com/scunning1975/mixtape/master"
 * BƯỚC 1. ĐÁP ÁN TỪ RCT
 * ------------------------------------------------------------------------------
 use "$url/nsw_mixtape.dta", clear
+
+* Gắn nhãn biến (dữ liệu gốc không có nhãn)
+label variable data_id  "Nguồn mẫu (Dehejia-Wahba = NSW; CPS1 = đối chứng CPS)"
+label variable treat    "Tham gia chương trình đào tạo NSW (1 = có)"
+label variable age      "Tuổi (năm)"
+label variable educ     "Số năm đi học"
+label variable black    "Người da đen (1 = có)"
+label variable hisp     "Người gốc Tây Ban Nha/Mỹ Latinh (1 = có)"
+label variable marr     "Đã kết hôn (1 = có)"
+label variable nodegree "Không có bằng tốt nghiệp THPT (1 = có)"
+label variable re74     "Thu nhập thực năm 1974 (USD)"
+label variable re75     "Thu nhập thực năm 1975 (USD)"
+label variable re78     "Thu nhập thực năm 1978 (USD) - biến kết quả"
+label define treatlb 0 "Đối chứng" 1 "Được đào tạo"
+label values treat treatlb
+describe
 reg re78 treat, robust
 * -> ATT thực nghiệm ≈ 1.794 USD: con số ta muốn tái tạo
 
@@ -26,6 +42,12 @@ gen age2  = age^2
 gen educ2 = educ^2
 gen u74   = (re74 == 0)
 gen u75   = (re75 == 0)
+* Nhãn cho các biến vừa tạo (biến mẫu NSW giữ nhãn sau append)
+label variable age2  "Tuổi bình phương"
+label variable educ2 "Số năm đi học bình phương"
+label variable u74   "Không có thu nhập năm 1974 (1 = có)"
+label variable u75   "Không có thu nhập năm 1975 (1 = có)"
+label values treat treatlb
 global X "age age2 educ educ2 black hisp marr nodegree re74 re75 u74 u75"
 
 * Hai nhóm khác nhau thế nào trước can thiệp?
@@ -41,10 +63,12 @@ reg re78 treat $X, robust
 * ------------------------------------------------------------------------------
 logit treat $X
 predict ps, pr
+label variable ps "Propensity score: P(treat = 1 | X)"
 sum ps if treat == 1
 sum ps if treat == 0
 * PS của CPS dồn sát 0 nên vẽ trên thang log-odds cho dễ nhìn
 gen lps = ln(ps / (1 - ps))
+label variable lps "Log-odds của propensity score"
 twoway (kdensity lps if treat == 1, lcolor(red)) (kdensity lps if treat == 0, lcolor(blue)), ///
     legend(label(1 "NSW (được đào tạo)") label(2 "CPS (đối chứng)")) ///
     title("Phân phối propensity score (log-odds)") xtitle("ln[ps/(1-ps)]")
@@ -67,6 +91,7 @@ kmatch ps treat $X (re78)
 
 * (e) IPW cho ATT: trọng số đối chứng = ps/(1-ps)
 gen w_att = cond(treat == 1, 1, ps/(1 - ps))
+label variable w_att "Trọng số IPW cho ATT"
 reg re78 treat [pw = w_att]
 
 * (f) Doubly robust: IPW + hồi quy có biến kiểm soát
@@ -77,6 +102,7 @@ reg re78 treat $X [pw = w_att]
 * ------------------------------------------------------------------------------
 * Lấy chênh lệch loại bỏ khác biệt cố định giữa hai nhóm; Smith & Todd (2005)
 gen dre = re78 - re75
+label variable dre "Thay đổi thu nhập 1975 -> 1978 (USD)"
 teffects psmatch (dre) (treat $X), atet
 reg dre treat [pw = w_att]
 reg dre treat $X [pw = w_att]
@@ -89,6 +115,10 @@ reshape long re, i(id) j(year)
 replace year = 1900 + year
 gen post = (year == 1978)
 gen treat_post = treat * post
+label variable re         "Thu nhập thực (USD)"
+label variable year       "Năm"
+label variable post       "Sau chương trình (1 = năm 1978)"
+label variable treat_post "Tương tác treat x post (hệ số DiD)"
 xtset id year
 * DiD thường (không trọng số) và PSM-DiD (trọng số IPW), chỉ dùng 1975 và 1978
 xtreg re treat_post i.post if year != 1974, fe vce(cluster id)
@@ -100,6 +130,8 @@ bysort treat year: egen num = total(rew)
 bysort treat year: egen den = total(w_att)
 gen m_w = num / den
 bysort treat year: egen m_raw = mean(re)
+label variable m_w   "Thu nhập TB có trọng số PSM"
+label variable m_raw "Thu nhập TB gốc"
 collapse (mean) m_w m_raw, by(treat year)
 twoway (connected m_raw year if treat == 1, lcolor(red)) ///
        (connected m_raw year if treat == 0, lcolor(gray) lpattern(dash)) ///
