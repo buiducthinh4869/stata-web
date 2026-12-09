@@ -1090,6 +1090,17 @@ def cmd_kmatch(ip, cmd, rest, by):
     nz = dist[dist > 0]
     bw = float(_pctiles(nz, np.ones(len(nz)), [90.0])[0] * 1.5) if len(nz) else 0.0
     bw = bw + np.finfo(float).eps * max(bw, 1.0) + np.finfo(float).tiny
+    bw_src = 'pair-matching based'
+    bwo = (p.opts.get('bwidth') or '').strip() if p.opts.has('bwidth', 2) else ''
+    if bwo:
+        try:
+            bw = float(bwo.split()[0])
+            bw_src = 'user specified'
+        except ValueError:
+            if not bwo.lower().startswith('pm'):
+                raise StataError(f'bwidth({bwo}) not supported in web emulator; use a number or pm', 198)
+    if bw <= 0:
+        raise StataError('bwidth() must be positive', 198)
     U = (pc[None, :] - pt[:, None]) / bw
     K = np.where(np.abs(U) < 1, 0.75 * (1 - U * U), 0.0)
     rs = K.sum(axis=1)
@@ -1127,7 +1138,7 @@ def cmd_kmatch(ip, cmd, rest, by):
     ip.txt(f'{"Treated":>12} |')
     ip.res(f'{comma_int(on.sum()):>10}{comma_int((~on).sum()):>10}{comma_int(len(t_idx)):>12}  |{comma_int(used):>11}{comma_int(len(c_idx) - used):>11}{comma_int(len(c_idx)):>12}\n')
     ip.txt('-' * 78 + '\n')
-    ip.txt(f'\nBandwidth: {bw:.6f} (pair-matching based)\n\n')
+    ip.txt(f'\nBandwidth: {bw:.6f} ({bw_src})\n\n')
     ip.txt('Treatment-effects estimation\n' + '-' * 78 + '\n')
     ip.txt(f'{"":>12} | Coefficient  Std. err.      t    P>|t|     [95% conf. interval]\n')
     ip.txt('-' * 13 + '+' + '-' * 64 + '\n')
