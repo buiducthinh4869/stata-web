@@ -6,7 +6,8 @@
   "rdrobust_senate.dta",
   "rpt_smetraining.dta",
   "student_test_data.dta",
-  "synth_smoking.dta"
+  "synth_smoking.dta",
+  "usmacro2.dta"
  ],
  "do": [
   "1_Stata_co_ban_auto.do",
@@ -15,7 +16,8 @@
   "4_IV_Card1995.do",
   "5_RDD_Senate.do",
   "6_SCM_California_Prop99.do",
-  "7_Matching_LaLonde_PSM_MDM_DiD.do"
+  "7_Matching_LaLonde_PSM_MDM_DiD.do",
+  "8_DSGE_NewKeynesian_RBC.do"
  ],
  "do_en": [
   "1_Stata_basics_auto.do",
@@ -24,6 +26,7 @@
   "4_IV_Card1995.do",
   "5_RDD_Senate.do",
   "6_SCM_California_Prop99.do",
-  "7_Matching_LaLonde_PSM_MDM_DiD.do"
+  "7_Matching_LaLonde_PSM_MDM_DiD.do",
+  "8_DSGE_NewKeynesian_RBC.do"
  ]
 }

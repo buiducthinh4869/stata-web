@@ -7,19 +7,19 @@
 
 ## English
 
-Stata Web runs Stata-style do-files entirely in the browser (Python/Pyodide), for teaching and research: data management, descriptive statistics, regression, panel data, time series, and causal inference (RCT, IV, DID, matching, RDD, SCM).
+Stata Web runs Stata-style do-files entirely in the browser (Python/Pyodide), for teaching and research: data management, descriptive statistics, regression, panel data, time series, DSGE models (dsge, dsgenl), and causal inference (RCT, IV, DID, matching, RDD, SCM).
 
 **Try it:** https://buiducthinh4869.github.io/stata-web/?lang=en
 
 - Open a folder on your computer (Chrome/Edge) so `use`, `save`, `graph export`, `esttab using`, `outreg2`, `log using` read and write it directly; in other browsers, drag files in and download results.
 - Your data never leave your computer.
-- Seven example do-files in English (`examples/do_en`) and Vietnamese (`examples/do`), all using real data downloaded directly from GitHub. Type `help` for the list of supported commands.
+- Eight example do-files in English (`examples/do_en`) and Vietnamese (`examples/do`), all using real data downloaded directly from GitHub. Type `help` for the list of supported commands.
 
 **Important:** Stata Web is an emulator for teaching and research and is not a substitute for Stata. All results are for reference only; users are responsible for checking them in Stata before using them in research, theses or publications. Stata Web accepts no liability for how results are used.
 
 ## Tiếng Việt
 
-Mô phỏng cú pháp Stata chạy hoàn toàn trong trình duyệt (Python/Pyodide), phục vụ giảng dạy và nghiên cứu, gồm các phương pháp suy diễn nhân quả: RCT, IV, DID (TWFE, didregress, csdid, sdid), matching (psmatch2, teffects psmatch, teffects nnmatch với khoảng cách Mahalanobis/ematch/biasadj, kmatch), RDD (rdrobust, rdplot, rddensity), SCM (synth2).
+Mô phỏng cú pháp Stata chạy hoàn toàn trong trình duyệt (Python/Pyodide), phục vụ giảng dạy và nghiên cứu, gồm các phương pháp suy diễn nhân quả: RCT, IV, DID (TWFE, didregress, csdid, sdid), matching (psmatch2, teffects psmatch, teffects nnmatch với khoảng cách Mahalanobis/ematch/biasadj, kmatch), RDD (rdrobust, rdplot, rddensity), SCM (synth2); cùng mô hình DSGE tuyến tính và phi tuyến (dsge, dsgenl, estat policy/transition/stable/steady/covariance, irf).
 Ngoài ra có các mô hình phi tuyến poisson, nbreg, ppmlhdfe, tobit, ologit/oprobit, mlogit và các lệnh dữ liệu decode, split, tsfill, fillin, contract, winsor2.
 
 **Chuỗi thời gian:** dfuller, pperron, kpss, zandrews, arima, arch/garch/egarch/tarch, var, svar, irf, vecrank, vec, ardl (bounds test PSS/Kripfganz–Schneider).
@@ -36,7 +36,7 @@ Ngoài ra có các mô hình phi tuyến poisson, nbreg, ppmlhdfe, tobit, ologit
 Lưu ý: Stata Web chỉ là công cụ mô phỏng Stata phục vụ học tập, không thay thế được phần mềm Stata. Mọi kết quả chỉ mang tính tham khảo; người dùng tự chịu trách nhiệm kiểm tra lại bằng Stata trước khi đưa vào nghiên cứu, luận văn hay công bố. Stata Web không chịu trách nhiệm về việc sử dụng kết quả.
 
 ## Do-file mẫu
-Bảy do-file trong `examples/do` (bản tiếng Anh tương ứng trong `examples/do_en`), đều dùng dữ liệu thật tải trực tiếp từ GitHub (không cần mô phỏng hay tải file lên):
+Tám do-file trong `examples/do` (bản tiếng Anh tương ứng trong `examples/do_en`), đều dùng dữ liệu thật tải trực tiếp từ GitHub (không cần mô phỏng hay tải file lên):
 
 | File | Nội dung | Dữ liệu |
 |---|---|---|
@@ -47,6 +47,7 @@ Bảy do-file trong `examples/do` (bản tiếng Anh tương ứng trong `exampl
 | `5_RDD_Senate.do` | RDD: rdplot, rdrobust, băng thông, rddensity, placebo | Lee (2008); Cattaneo et al. (2015) |
 | `6_SCM_California_Prop99.do` | SCM: synth2, placebo không gian/thời gian, leave-one-out | Abadie et al. (2010, JASA) |
 | `7_Matching_LaLonde_PSM_MDM_DiD.do` | PSM, kernel, IPW, DR, Mahalanobis, matching + DiD | LaLonde (1986); Dehejia & Wahba (1999) |
+| `8_DSGE_NewKeynesian_RBC.do` | DSGE: New Keynesian tuyến tính (dsge), RBC phi tuyến (dsgenl), ma trận chính sách, trạng thái dừng, IRF, kịch bản giả định | usmacro2 (FRED); Stata [DSGE] Intro 3e |
 
 ## Giới hạn
 - Hỗ trợ khoảng 210 lệnh có trong bộ do-file mẫu (thư mục `examples/do`), không phải toàn bộ Stata.

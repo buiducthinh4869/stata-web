@@ -1453,9 +1453,11 @@ def cmd_xtset(ip, cmd, rest, by):
     toks = p.body.split()
     if not toks:
         if not d.ts:
+            if cmd == 'tsset':
+                raise StataError('time variable not set, use tsset varname ...', 111)
             raise StataError('panel variable not set; use xtset varname ...', 459)
         toks = [x for x in (d.ts.get('panel'), d.ts.get('time')) if x]
-    if p.body.strip() == 'clear':
+    if p.body.strip() == 'clear' or (not p.body.strip() and p.opts.has('clear')):
         d.ts = None
         return
     noargs = not p.body.split()

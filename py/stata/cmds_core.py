@@ -1006,6 +1006,7 @@ HELP = {  # group: ((Vietnamese, English), commands)
     ('PSM', 'PSM'): 'psmatch2, pstest, psgraph, teffects psmatch, kmatch',
     ('DID', 'DID'): 'didregress, xtdidregress, estat ptrend/trendplots/granger, csdid (+ estat event), sdid',
     ('SCM', 'SCM'): 'synth, synth2',
+    ('DSGE', 'DSGE'): 'dsge (linear), dsgenl (nonlinear, first-order), constraint, estat policy/transition/stable/steady/covariance, irf create/table/graph/ograph, predict [, states]',
     ('RCT', 'RCT'): 'ritest, ttest, regress',
     ('Bảng kết quả', 'Output tables'): 'eststo, esttab, estout, estpost, estimates store/restore/table, outreg2',
     ('Lập trình', 'Programming'): 'local, global, scalar, matrix, display, foreach, forvalues, while, if/else, quietly, capture, by/bysort, preserve/restore, tempfile, postfile, file, do, log',

@@ -318,7 +318,33 @@ def read_dta(path):
         d.chars = read_dta_chars(path)
     except Exception:  # noqa: BLE001
         d.chars = {}
+    _restore_tsset(d)
     return d
+
+
+def _stata_hexfloat(s):
+    """Stata's %21x number, e.g. '+1.0000000000000X+000' -> 1.0."""
+    m = re.match(r'^([+-]?)([0-9a-fA-F])\.([0-9a-fA-F]*)X([+-]\d+)$', s.strip())
+    if not m:
+        return float(s)
+    mant = int(m.group(2), 16) + (int(m.group(3), 16) / 16 ** len(m.group(3)) if m.group(3) else 0)
+    v = mant * 2.0 ** int(m.group(4))
+    return -v if m.group(1) == '-' else v
+
+
+def _restore_tsset(d):
+    """A .dta saved after tsset/xtset keeps the settings in _dta characteristics; restore them like Stata."""
+    ch = (d.chars or {}).get('_dta', {})
+    tv, pv = ch.get('_TStvar'), ch.get('_TSpanel')
+    if not tv and not pv:
+        return
+    if (tv and tv not in d.cols) or (pv and pv not in d.cols):
+        return
+    try:
+        delta = _stata_hexfloat(ch.get('_TSdelta', '1')) if ch.get('_TSdelta') else 1.0
+    except ValueError:
+        delta = 1.0
+    d.ts = {'panel': pv or None, 'time': tv or None, 'delta': delta or 1.0}
 
 
 def read_dta_chars(path):

@@ -267,8 +267,10 @@ def _irf_create(ip, tail):
     if len(name) > 15:
         raise StataError('irfname must have 15 or fewer characters', 198)
     e = ip.est
-    if not e or e.get('cmd') not in ('var', 'svar', 'vec'):
-        raise StataError('irf create can only estimate IRFs after var, svar, and vec', 198)
+    if not e or e.get('cmd') not in ('var', 'svar', 'vec', 'dsge', 'dsgenl'):
+        raise StataError('irf create can only estimate IRFs after var, svar, vec, dsge, and dsgenl', 198)
+    if e.get('cmd') in ('dsge', 'dsgenl'):
+        return _dsge_irf_create(ip, p, name)
     if e.get('cmd') == 'vec':
         return __import__('stata.tsvec', fromlist=['x']).vec_irf_create(ip, p, name)
     if p.opts.has('bs') or p.opts.has('bsp'):
@@ -296,6 +298,33 @@ def _irf_create(ip, tail):
     fobj['res'][name] = R
     fobj['irfnames'].append(name)
     ip.txt(f'(file {f} updated)\n')
+
+
+def _dsge_irf_create(ip, p, name):
+    from .dsge import irf_create
+    stp = p.opts.get('step', 2)
+    step = int(stp) if stp not in (None, '') else 8
+    if step < 1:
+        raise StataError('step() must specify an integer greater than or equal to 1', 198)
+    sv = p.opts.get('set', 3)
+    if sv:
+        _set_file(ip, sv, replace=False)
+    fobj, f = _active(ip)
+    if name in fobj['res']:
+        if p.opts.has('replace'):
+            fobj['irfnames'].remove(name)
+            del fobj['res'][name]
+        else:
+            raise StataError(f'irfname {name} is already in {f}', 498)
+    elif p.opts.has('replace'):
+        ip.txt(f'(irfname {name} not found in {f})\n')
+    fobj['res'][name] = irf_create(ip, p, name, step)
+    fobj['irfnames'].append(name)
+    ip.txt(f'(file {f} updated)\n')
+
+
+def _imps(R):
+    return R.get('impulses', R['order'])
 
 
 def _get_irfs(ip, p):
@@ -331,6 +360,9 @@ def _value(R, stat, resp, imp, kind):
 def _irf_table(ip, tail):
     p = parse_command(tail)
     stats = p.body.split()
+    fobj0, irfs0 = _get_irfs(ip, p)
+    if not stats and all(fobj0['res'][nm]['model'] in ('dsge', 'dsgenl') for nm in irfs0):
+        stats = ['irf']
     if not stats:
         stats = ['irf', 'oirf', 'fevd'] if p.opts.has('nostructural', 5) else ['irf', 'oirf', 'sirf', 'fevd', 'sfevd']
     for s in stats:
@@ -342,8 +374,8 @@ def _irf_table(ip, tail):
     specs = []
     for nm in irfs:
         R = fobj['res'][nm]
-        for i in (imp or R['order']):
-            if i not in R['order']:
+        for i in (imp or _imps(R)):
+            if i not in _imps(R):
                 raise StataError(f'{i} is not a valid impulse', 498)
             for r in (resp or R['order']):
                 if r not in R['order']:
@@ -502,15 +534,19 @@ def _irf_graph(ip, tail, combined=False):
     panels = []
     for nm in irfs:
         R = fobj['res'][nm]
-        for i in (imp or R['order']):
+        for i in (imp or _imps(R)):
             for r in (resp or R['order']):
-                if i not in R['order'] or r not in R['order']:
-                    raise StataError(f'{i if i not in R["order"] else r} is not valid', 498)
+                if i not in _imps(R) or r not in R['order']:
+                    raise StataError(f'{i if i not in _imps(R) else r} is not valid', 498)
                 panels.append((nm, i, r, R))
     n = len(panels)
     cols = math.ceil(math.sqrt(n))
     rows = math.ceil(n / cols)
-    fig = Figure(ip, rows, cols, figsize=(min(3.6 * cols, 13), 2.9 * rows + 1.0), share=True)
+    yres = 'yrescale' in (p.opts.get('byopts', 4) or '') or 'yr' in (p.opts.get('byopts', 4) or '').split()
+    fig = Figure(ip, rows, cols, figsize=(min(3.6 * cols, 13), 2.9 * rows + 1.0), share=not yres)
+    if yres:
+        for ax_ in fig.axes[1:]:
+            ax_.sharex(fig.axes[0])
     colors = [stata_color(c) for c in ('navy', 'maroon', 'forest_green', 'dkorange')]
     handles = []
     stmax = p.opts.get('ustep', 5)
