@@ -3,20 +3,22 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Stata Web — mô phỏng Stata cho suy diễn nhân quả</title>
-<link rel="stylesheet" href="style.css?v=20261209165757">
+<title data-i18n-doc="title">Stata Web</title>
+<meta name="description" content="Stata Web — a browser-based emulator of Stata syntax for teaching and research (English / Tiếng Việt).">
+<link rel="stylesheet" href="style.css?v=20261213180244">
 </head>
 <body>
 <nav class="menubar" id="menubar"></nav>
 <header class="topbar">
-  <div class="brand"><span class="logo">S</span> Stata&nbsp;Web <span class="sub">mô phỏng Stata trong trình duyệt</span></div>
+  <div class="brand">Stata&nbsp;Web <span class="sub" data-i18n="sub"></span></div>
   <div class="tools">
-    <button id="btnMount" title="Chọn một thư mục trên máy làm thư mục làm việc (Chrome/Edge)">📁 Mở thư mục làm việc</button>
-    <label class="btn" title="Tải file .dta / .csv / .xlsx / .do từ máy lên">⬆ Tải file lên<input type="file" id="fileUp" multiple hidden></label>
-    <button id="btnZip" title="Tải toàn bộ file kết quả về máy">⬇ Tải tất cả (.zip)</button>
-    <select id="exSel"><option value="">— Do-file mẫu —</option></select>
-    <button id="btnStop" class="danger" title="Dừng lệnh đang chạy (khởi động lại engine)">■ Dừng</button>
-    <a class="help" href="#" id="btnHelp">Hướng dẫn</a>
+    <button id="btnMount" data-i18n="mount" data-i18n-title="mountT"></button>
+    <label class="btn" data-i18n-title="uploadT"><span data-i18n="upload"></span><input type="file" id="fileUp" multiple hidden></label>
+    <button id="btnZip" data-i18n="zip" data-i18n-title="zipT"></button>
+    <select id="exSel"><option value="" data-i18n="examples"></option></select>
+    <button id="btnStop" class="danger" data-i18n="stop" data-i18n-title="stopT"></button>
+    <a class="help" href="#" id="btnHelp" data-i18n="help"></a>
+    <span class="lang" data-i18n-title="langT"><button data-lang="vi">VI</button><button data-lang="en">EN</button></span>
   </div>
 </header>
 <main class="layout">
@@ -42,62 +44,56 @@
     </div>
     <div class="tab" id="tab-editor">
       <div class="edtools">
-        <label class="btn">Mở .do<input type="file" id="doOpen" accept=".do,.txt" hidden></label>
-        <button id="edSave">Lưu (Ctrl+S)</button>
-        <button id="edRunAll" class="primary">▶ Chạy tất cả (Ctrl+D)</button>
-        <button id="edRunSel">▶ Chạy phần chọn (Ctrl+Shift+D)</button>
-        <button id="edPop" title="Mở Do-file Editor thành cửa sổ riêng">⧉ Cửa sổ riêng</button>
+        <label class="btn"><span data-i18n="openDo"></span><input type="file" id="doOpen" accept=".do,.txt" hidden></label>
+        <button id="edSave" data-i18n="save"></button>
+        <button id="edRunAll" class="primary" data-i18n="runAll"></button>
+        <button id="edRunSel" data-i18n="runSel"></button>
+        <button id="edPop" data-i18n="pop" data-i18n-title="popT"></button>
       </div>
       <div class="dtabs" id="dtabs"></div>
-      <div class="edwrap"><pre id="lineno"></pre><div class="edstack"><pre id="hl" aria-hidden="true"></pre><textarea id="editor" spellcheck="false" placeholder="* Viết do-file ở đây, hoặc chọn một do-file mẫu ở thanh trên"></textarea></div></div>
+      <div class="edwrap"><pre id="lineno"></pre><div class="edstack"><pre id="hl" aria-hidden="true"></pre><textarea id="editor" spellcheck="false" data-i18n-ph="edPh"></textarea></div></div>
     </div>
     <div class="tab" id="tab-data">
-      <div class="edtools"><button id="dPrev">◀</button><span id="dInfo"></span><button id="dNext">▶</button><button id="dRefresh">Làm mới</button>
-        <label class="chk"><input type="checkbox" id="dEdit"> Chế độ sửa (Data Editor)</label><span class="muted">Sửa ô → tự sinh lệnh <code>replace … in #</code> như Stata</span></div>
+      <div class="edtools"><button id="dPrev">◀</button><span id="dInfo"></span><button id="dNext">▶</button><button id="dRefresh" data-i18n="refresh"></button>
+        <label class="chk"><input type="checkbox" id="dEdit"> <span data-i18n="editMode"></span></label><span class="muted" data-i18n-html="editHint"></span></div>
       <div class="tablewrap"><table id="dtable"></table></div>
     </div>
     <div class="tab" id="tab-graph">
-      <div class="edtools"><button id="gGrid" title="Hiện tất cả đồ thị cùng lúc">⊞ Xem tất cả</button><button id="gSave">⬇ Lưu PNG</button><button id="gClear" title="Đóng tất cả đồ thị">Đóng tất cả</button>
-        <span class="muted">Mỗi đồ thị mở một thẻ con; dùng <code>name(g1)</code> để ghi đè đúng thẻ đó như Stata.</span></div>
+      <div class="edtools"><button id="gGrid" data-i18n="gGrid" data-i18n-title="gGridT"></button><button id="gSave" data-i18n="gSave"></button><button id="gClear" data-i18n="gClear" data-i18n-title="gClearT"></button>
+        <span class="muted" data-i18n-html="gHint"></span></div>
       <div class="gtabs" id="gTabs"></div>
       <div class="gwrap" id="gWrap"><img id="gImg" alt=""></div>
     </div>
     <div class="cmdbar">
       <span class="prompt">.</span>
-      <input id="cmd" autocomplete="off" spellcheck="false" placeholder="Gõ lệnh Stata rồi Enter (↑/↓ để gọi lại lệnh cũ)">
-      <span id="status" class="muted">Đang khởi động…</span>
+      <input id="cmd" autocomplete="off" spellcheck="false" data-i18n-ph="cmdPh">
+      <span id="status" class="muted" data-i18n="booting"></span>
     </div>
   </section>
   <aside class="right">
     <section class="panel grow">
       <h3>Variables</h3>
-      <input id="varFilter" placeholder="Lọc biến…">
+      <input id="varFilter" data-i18n-ph="varFilter">
       <table id="vars"><thead><tr><th>Name</th><th>Label</th></tr></thead><tbody></tbody></table>
     </section>
     <section class="panel">
       <h3>Properties</h3>
-      <div id="props" class="muted">Chọn một biến</div>
+      <div id="props" class="muted" data-i18n="pickVar"></div>
     </section>
   </aside>
 </main>
-<footer class="disclaimer">⚠ Lưu ý: Stata Web chỉ là công cụ mô phỏng Stata phục vụ học tập, không thay thế được phần mềm Stata. Mọi kết quả chỉ mang tính tham khảo; người dùng tự chịu trách nhiệm kiểm tra lại bằng Stata trước khi đưa vào nghiên cứu, luận văn hay công bố. Stata Web không chịu trách nhiệm về việc sử dụng kết quả.</footer>
+<footer class="disclaimer" data-i18n="disclaimer"></footer>
 <dialog id="cmdDlg"><h3 id="cdTitle"></h3><div id="cdBody"></div><div class="cdPreview"><code id="cdPrev"></code></div>
-  <div class="cdBtns"><button id="cdOk" class="primary">OK (chạy)</button><button id="cdCancel">Hủy</button></div></dialog>
+  <div class="cdBtns"><button id="cdOk" class="primary" data-i18n="ok"></button><button id="cdCancel" data-i18n="cancel"></button></div></dialog>
 <dialog id="helpDlg">
-  <h2>Hướng dẫn nhanh</h2>
-  <ul>
-    <li><b>Mở thư mục làm việc</b> (Chrome/Edge): chọn thư mục trên máy. Các lệnh <code>use</code>, <code>save</code>, <code>graph export</code>, <code>esttab using</code>, <code>outreg2</code>, <code>log using</code> đọc/ghi thẳng vào thư mục đó.</li>
-    <li>Trình duyệt khác: kéo thả file vào trang hoặc dùng <b>Tải file lên</b>; tải kết quả bằng nút ⬇ trong Files hoặc <b>Tải tất cả</b>.</li>
-    <li>Đường dẫn Windows trong do-file (vd. <code>D:\...\data.dta</code>) tự quy về file cùng tên trong thư mục làm việc.</li>
-    <li>Dữ liệu chỉ xử lý trong trình duyệt của bạn, không gửi đi đâu.</li>
-    <li>Hỗ trợ các lệnh trong bộ do-file mẫu: RCT, IV (ivregress, ivreg2), DID (xtreg, reghdfe, didregress, csdid, sdid), PSM (psmatch2, teffects, kmatch), RDD (rdrobust, rdplot, rddensity), SCM (synth2), cùng lệnh dữ liệu, bảng (esttab, outreg2) và đồ thị.</li>
-    <li>Lưu ý: số ngẫu nhiên (<code>rnormal</code>, <code>runiform</code>) không trùng chuỗi của Stata, nên dữ liệu mô phỏng cho kết quả gần nhưng không giống hệt Stata.</li>
-  </ul>
-  <button onclick="this.closest('dialog').close()">Đóng</button>
+  <h2 data-i18n="helpTitle"></h2>
+  <ul data-i18n-html="helpBody"></ul>
+  <button onclick="this.closest('dialog').close()" data-i18n="close"></button>
 </dialog>
-<div id="drop" class="drop">Thả file vào đây để tải lên thư mục làm việc</div>
-<script>window.APP_V="20261209165757";</script>
-<script src="edit.js?v=20261209165757"></script>
-<script src="app.js?v=20261209165757"></script>
+<div id="drop" class="drop" data-i18n="drop"></div>
+<script>window.APP_V="20261213180244";</script>
+<script src="i18n.js?v=20261213180244"></script>
+<script src="edit.js?v=20261213180244"></script>
+<script src="app.js?v=20261213180244"></script>
 </body>
 </html>

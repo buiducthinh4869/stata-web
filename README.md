@@ -1,6 +1,25 @@
 # Stata Web
 
-Mô phỏng Stata chạy hoàn toàn trong trình duyệt (Python/Pyodide), phục vụ giảng dạy các phương pháp suy diễn nhân quả: RCT, IV, DID (TWFE, didregress, csdid, sdid), matching (psmatch2, teffects psmatch, teffects nnmatch với khoảng cách Mahalanobis/ematch/biasadj, kmatch), RDD (rdrobust, rdplot, rddensity), SCM (synth2).
+**[English](#english) · [Tiếng Việt](#tiếng-việt)** — giao diện có hai ngôn ngữ, đổi bằng nút **VI / EN** (hoặc `?lang=en` / `?lang=vi` trên URL).
+
+> Stata® là nhãn hiệu đã đăng ký của StataCorp LLC. Stata Web là dự án giáo dục độc lập, không liên kết với và không được StataCorp bảo trợ.
+> Stata® is a registered trademark of StataCorp LLC. Stata Web is an independent educational project, not affiliated with or endorsed by StataCorp.
+
+## English
+
+Stata Web runs Stata-style do-files entirely in the browser (Python/Pyodide), for teaching and research: data management, descriptive statistics, regression, panel data, time series, and causal inference (RCT, IV, DID, matching, RDD, SCM).
+
+**Try it:** https://buiducthinh4869.github.io/stata-web/?lang=en
+
+- Open a folder on your computer (Chrome/Edge) so `use`, `save`, `graph export`, `esttab using`, `outreg2`, `log using` read and write it directly; in other browsers, drag files in and download results.
+- Your data never leave your computer.
+- Seven example do-files in English (`examples/do_en`) and Vietnamese (`examples/do`), all using real data downloaded directly from GitHub. Type `help` for the list of supported commands.
+
+**Important:** Stata Web is an emulator for teaching and research and is not a substitute for Stata. All results are for reference only; users are responsible for checking them in Stata before using them in research, theses or publications. Stata Web accepts no liability for how results are used.
+
+## Tiếng Việt
+
+Mô phỏng cú pháp Stata chạy hoàn toàn trong trình duyệt (Python/Pyodide), phục vụ giảng dạy và nghiên cứu, gồm các phương pháp suy diễn nhân quả: RCT, IV, DID (TWFE, didregress, csdid, sdid), matching (psmatch2, teffects psmatch, teffects nnmatch với khoảng cách Mahalanobis/ematch/biasadj, kmatch), RDD (rdrobust, rdplot, rddensity), SCM (synth2).
 Ngoài ra có các mô hình phi tuyến poisson, nbreg, ppmlhdfe, tobit, ologit/oprobit, mlogit và các lệnh dữ liệu decode, split, tsfill, fillin, contract, winsor2.
 
 **Chuỗi thời gian:** dfuller, pperron, kpss, zandrews, arima, arch/garch/egarch/tarch, var, svar, irf, vecrank, vec, ardl (bounds test PSS/Kripfganz–Schneider).
@@ -17,7 +36,7 @@ Ngoài ra có các mô hình phi tuyến poisson, nbreg, ppmlhdfe, tobit, ologit
 Lưu ý: Stata Web chỉ là công cụ mô phỏng Stata phục vụ học tập, không thay thế được phần mềm Stata. Mọi kết quả chỉ mang tính tham khảo; người dùng tự chịu trách nhiệm kiểm tra lại bằng Stata trước khi đưa vào nghiên cứu, luận văn hay công bố. Stata Web không chịu trách nhiệm về việc sử dụng kết quả.
 
 ## Do-file mẫu
-Bảy do-file trong `examples/do`, đều dùng dữ liệu thật tải trực tiếp từ GitHub (không cần mô phỏng hay tải file lên):
+Bảy do-file trong `examples/do` (bản tiếng Anh tương ứng trong `examples/do_en`), đều dùng dữ liệu thật tải trực tiếp từ GitHub (không cần mô phỏng hay tải file lên):
 
 | File | Nội dung | Dữ liệu |
 |---|---|---|
@@ -45,4 +64,5 @@ Bảy do-file trong `examples/do`, đều dùng dữ liệu thật tải trực 
 ## Phát triển
 - Engine: `py/stata/` (thông dịch do-file, quản lý dữ liệu, ước lượng, đồ thị). `py/rdpkg/`: phần tính toán của gói rdrobust/rddensity (GPL-3.0, Calonico, Cattaneo, Farrell, Titiunik; Cattaneo, Jansson, Ma).
 - Chạy thử một do-file trên máy: `python3 tests/run_do.py examples/do/5_RDD_Senate.do /tmp/work`
-- Sau khi sửa engine: `python3 tools_build.py` để tạo lại `py.zip`.
+- Sau khi sửa engine hoặc do-file mẫu: `python3 tools_build.py` để tạo lại `py.zip` và `examples/manifest.json`.
+- Song ngữ: chữ giao diện nằm trong `i18n.js` (mỗi khóa có bản [vi, en]); thông báo của engine dùng `stata.i18n.tr(vi, en)`.

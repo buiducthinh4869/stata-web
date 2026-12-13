@@ -1,6 +1,6 @@
 :root {
   --bg: #eef1f4; --panel: #ffffff; --line: #d5dbe1; --ink: #1d2329; --muted: #6b7680;
-  --accent: #1a476f; --res: #0b3d91; --err: #c0262d; --cmd: #2f2f2f; --txt: #1d2329;
+  --accent: #255e7e; --res: #0b3d91; --err: #c0262d; --cmd: #2f2f2f; --txt: #1d2329;
   font-family: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 * { box-sizing: border-box; }
@@ -12,7 +12,10 @@ button.danger { color: var(--err); }
 .topbar { display: flex; align-items: center; justify-content: space-between; padding: 8px 14px; background: #fff; border-bottom: 1px solid var(--line); gap: 12px; flex-wrap: wrap; }
 .brand { font-weight: 650; font-size: 15px; display: flex; align-items: center; gap: 8px; }
 .brand .sub { font-weight: 400; color: var(--muted); font-size: 12px; }
-.logo { background: var(--accent); color: #fff; width: 26px; height: 26px; border-radius: 6px; display: inline-grid; place-items: center; font-weight: 700; }
+.lang { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.lang button { border: 0; border-radius: 0; padding: 5px 9px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.lang button + button { border-left: 1px solid var(--line); }
+.lang button.on { background: var(--accent); color: #fff; }
 .tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .help { color: var(--accent); }
 .layout { flex: 1; display: grid; grid-template-columns: 230px 1fr 280px; gap: 8px; padding: 8px; min-height: 0; }

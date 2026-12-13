@@ -7,9 +7,10 @@ with zipfile.ZipFile(os.path.join(root, 'py.zip'), 'w', zipfile.ZIP_DEFLATED) as
             if f.endswith('.py'):
                 z.write(os.path.join(root, 'py', pkg, f), f'{pkg}/{f}')
 ex = {'data': sorted(os.listdir(os.path.join(root, 'examples', 'data'))),
-      'do': sorted(os.listdir(os.path.join(root, 'examples', 'do')))}
+      'do': sorted(os.listdir(os.path.join(root, 'examples', 'do'))),
+      'do_en': sorted(os.listdir(os.path.join(root, 'examples', 'do_en')))}
 json.dump(ex, open(os.path.join(root, 'examples', 'manifest.json'), 'w'), ensure_ascii=False, indent=1)
-print('built', os.path.getsize(os.path.join(root, 'py.zip')), 'bytes;', len(ex['do']), 'do-files')
+print('built', os.path.getsize(os.path.join(root, 'py.zip')), 'bytes;', len(ex['do']), '+', len(ex['do_en']), 'do-files')
 
 import re, time
 v = time.strftime('%Y%m%d%H%M%S')

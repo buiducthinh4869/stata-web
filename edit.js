@@ -95,12 +95,12 @@
         b.className = 'dtab' + (k === self.cur ? ' on' : '');
         b.textContent = d.name;
         b.onclick = () => self.select(k);
-        const x = document.createElement('i'); x.textContent = '×'; x.title = 'Đóng';
+        const x = document.createElement('i'); x.textContent = '×'; x.title = window.I18N ? I18N.t('close') : 'Close';
         x.onclick = (e) => { e.stopPropagation(); self.close(k); };
         b.appendChild(x);
         opts.tabbar.appendChild(b);
       });
-      const plus = document.createElement('span'); plus.className = 'dtab plus'; plus.textContent = '+'; plus.title = 'Do-file mới';
+      const plus = document.createElement('span'); plus.className = 'dtab plus'; plus.textContent = '+'; plus.title = window.I18N ? I18N.t('newDoT') : 'New do-file';
       plus.onclick = () => self.open('untitled' + (self.docs.length + 1) + '.do', '');
       opts.tabbar.appendChild(plus);
       if (opts.nameEl) opts.nameEl.textContent = self.docs[self.cur].name;

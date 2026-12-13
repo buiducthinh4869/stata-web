@@ -16,5 +16,14 @@
   "5_RDD_Senate.do",
   "6_SCM_California_Prop99.do",
   "7_Matching_LaLonde_PSM_MDM_DiD.do"
+ ],
+ "do_en": [
+  "1_Stata_basics_auto.do",
+  "2_RCT_Thornton2008_HIV.do",
+  "3_DID_Castle_Doctrine.do",
+  "4_IV_Card1995.do",
+  "5_RDD_Senate.do",
+  "6_SCM_California_Prop99.do",
+  "7_Matching_LaLonde_PSM_MDM_DiD.do"
  ]
 }

@@ -5,32 +5,36 @@ importScripts(PYODIDE_URL + 'pyodide.js');
 let py = null;
 let mounted = null;
 let sympyLoaded = false;
+let lang = 'vi';
+const setLang = (l) => { lang = l === 'en' ? 'en' : 'vi'; if (py) py.runPython(`import stata.i18n as _i18n; _i18n.LANG = '${lang}'`); };
 
 function post(type, payload) { self.postMessage(Object.assign({ type }, payload || {})); }
 
 async function init() {
-  post('status', { text: 'Đang tải Python (Pyodide)…' });
+  post('status', { key: 'st_loadPy' });
   py = await loadPyodide({ indexURL: PYODIDE_URL });
-  post('status', { text: 'Đang tải numpy, scipy, pandas, matplotlib…' });
+  post('status', { key: 'st_loadPkgs' });
   await py.loadPackage(['numpy', 'scipy', 'pandas', 'matplotlib']);
-  post('status', { text: 'Đang cài engine Stata…' });
+  post('status', { key: 'st_loadEngine' });
   const z = await (await fetch('py.zip?v=' + Date.now())).arrayBuffer();
   py.unpackArchive(z, 'zip', { extractDir: '/home/pyodide/lib' });
   const ex = await (await fetch('examples/manifest.json?v=' + Date.now())).json();
   py.FS.mkdirTree('/work');
   py.FS.mkdirTree('/examples/data');
   py.FS.mkdirTree('/examples/do');
+  py.FS.mkdirTree('/examples/do_en');
   // cache-bust example files with the app version so a new deploy is picked up at once
   const EXV = new URLSearchParams(self.location.search).get('v') || Date.now();
   for (const f of ex.data) {
     const b = new Uint8Array(await (await fetch('examples/data/' + encodeURIComponent(f) + '?v=' + EXV)).arrayBuffer());
     py.FS.writeFile('/examples/data/' + f, b);
   }
-  for (const f of ex.do) {
-    const t = await (await fetch('examples/do/' + encodeURIComponent(f) + '?v=' + EXV)).text();
-    py.FS.writeFile('/examples/do/' + f, t);
+  for (const [dir, list] of [['do', ex.do], ['do_en', ex.do_en || []]]) {
+    for (const f of list) {
+      const t = await (await fetch(`examples/${dir}/` + encodeURIComponent(f) + '?v=' + EXV)).text();
+      py.FS.writeFile(`/examples/${dir}/` + f, t);
+    }
   }
-  self.exampleList = ex.do;
   py.globals.set('_post', (kind, a, b) => {
     if (kind === 'out') post('out', { style: a, text: b });
     else if (kind === 'graph') post('graph', { name: a, png: b.toJs() });
@@ -45,7 +49,8 @@ ip = Interp(workdir='/work')
 ip.out.listeners.append(lambda st, tx: _post('out', st, tx))
 ip.graph_listeners.append(lambda nm, png: _post('graph', nm, png))
 `);
-  post('ready', { examples: ex.do });
+  setLang(lang);
+  post('ready', { examples: { vi: ex.do, en: ex.do_en || [] } });
   await sendState();
 }
 
@@ -70,14 +75,14 @@ json.dumps({'vars': vars_, 'N': d.n, 'files': sorted(files, key=lambda x: x['pat
 let xlsxLoaded = false;
 async function ensurePackages(code) {
   if (!xlsxLoaded && /\b(import|export)\s+excel\b/.test(code)) {
-    post('status', { text: 'Đang tải openpyxl cho Excel…' });
+    post('status', { key: 'st_loadXlsx' });
     // openpyxl is not in the Pyodide distribution: install the pure-Python wheel from PyPI
     await py.loadPackage(['micropip']);
     await py.runPythonAsync("import micropip\nawait micropip.install(['et_xmlfile', 'openpyxl'])");
     xlsxLoaded = true;
   }
   if (!sympyLoaded && /rddensity/.test(code)) {
-    post('status', { text: 'Đang tải sympy cho rddensity…' });
+    post('status', { key: 'st_loadSympy' });
     await py.loadPackage(['sympy']);
     sympyLoaded = true;
   }
@@ -108,10 +113,11 @@ let initPromise = null;
 self.onmessage = async (ev) => {
   const m = ev.data;
   try {
-    if (m.type === 'init') { initPromise = initPromise || init(); await initPromise; return; }
+    if (m.type === 'init') { lang = m.lang === 'en' ? 'en' : 'vi'; initPromise = initPromise || init(); await initPromise; return; }
     // wait until Pyodide and the engine are ready before handling uploads/runs
     if (initPromise) await initPromise;
     if (m.type === 'init') {}
+    else if (m.type === 'lang') setLang(m.lang);
     else if (m.type === 'run') await run(m.code, m.echo !== false);
     else if (m.type === 'upload') {
       const target = '/work/' + m.name;
@@ -136,7 +142,7 @@ with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
             p = os.path.join(root, f)
             z.write(p, os.path.relpath(p, '/work'))
 buf.getvalue()`);
-      post('file', { path: 'ket_qua_stata_web.zip', data: out.toJs() });
+      post('file', { path: lang === 'en' ? 'stata_web_results.zip' : 'ket_qua_stata_web.zip', data: out.toJs() });
     } else if (m.type === 'delete') {
       py.FS.unlink('/work/' + m.path);
       if (mounted) await syncMounted();

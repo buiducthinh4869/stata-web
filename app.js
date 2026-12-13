@@ -8,12 +8,13 @@ const DCOUNT = 200;
 let mountedName = null;
 const resultsEl = $('#results');
 const MAXCHARS = 2_000_000;
+const T = (...a) => I18N.t(...a), L = (vi, en) => I18N.L(vi, en);
 const esc = (s) => String(s ?? '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 
 function startWorker() {
   worker = new Worker('worker.js?v=' + (window.APP_V || Date.now()));
   worker.onmessage = onMsg;
-  worker.postMessage({ type: 'init' });
+  worker.postMessage({ type: 'init', lang: I18N.lang });
 }
 
 let pendingScroll = false;
@@ -30,7 +31,9 @@ function append(style, text) {
 setInterval(() => { if (pendingScroll) { resultsEl.scrollTop = resultsEl.scrollHeight; pendingScroll = false; } }, 80);
 
 const edChan = new BroadcastChannel('stata-web');
-function setStatus(t) { $('#status').textContent = t; edChan.postMessage({ type: 'status', text: t }); }
+// the status line remembers its key so it can be re-translated when the language changes
+let lastStatus = ['booting'];
+function setStatus(k, ...a) { lastStatus = [k, ...a]; const el = $('#status'); delete el.dataset.i18n; const t = T(k, ...a); el.textContent = t; edChan.postMessage({ type: 'status', text: t }); }
 
 // ---------------------------------------------------------------- editor (tabs + highlighting)
 const ed = $('#editor');
@@ -61,7 +64,7 @@ function saveDo(name, text) {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' })); a.download = name; a.click();
   }
-  setStatus(`Đã lưu ${name}`);
+  setStatus('saved', name);
 }
 ed.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && (e.key === 'd' || e.key === 'D')) { e.preventDefault(); e.shiftKey ? runSel() : runAll(); }
@@ -88,25 +91,24 @@ edChan.onmessage = (ev) => {
 function onMsg(ev) {
   const m = ev.data;
   switch (m.type) {
-    case 'status': setStatus(m.text); break;
+    case 'status': setStatus(m.key); break;
     case 'ready':
       ready = true;
-      setStatus('Sẵn sàng');
-      $('#exSel').length = 1;
-      for (const f of m.examples) { const o = document.createElement('option'); o.value = f; o.textContent = f; $('#exSel').appendChild(o); }
-      append('txt', '  ___  ____  ____  ____  ____ (R)\n /__    /   ____/   /   ____/   Stata Web — mô phỏng Stata trong trình duyệt\n___/   /   /___/   /   /___/    cho giảng dạy suy diễn nhân quả\n\n');
-      append('err', 'LƯU Ý: Đây chỉ là web mô phỏng Stata, không thay thế được Stata. Mọi kết quả chỉ mang tính tham khảo;\nweb không chịu trách nhiệm nếu người dùng đưa kết quả vào nghiên cứu của mình. Hãy kiểm tra lại bằng Stata thật.\n\n');
-      append('txt', 'Gõ lệnh vào ô Command, dùng menu phía trên, hoặc mở một do-file mẫu. Gõ  help  để xem danh sách lệnh.\n\n');
+      setStatus('ready');
+      examples = m.examples;
+      worker.postMessage({ type: 'lang', lang: I18N.lang });
+      fillExamples();
+      if (!resultsEl.textContent) welcome();
       break;
     case 'out': append(m.style, m.text); break;
     case 'graph': {
       addGraph(m.name, m.png);
-      append('ginfo', `(đồ thị "${m.name}" hiển thị ở thẻ Graph)\n`);
+      append('ginfo', T('graphShown', m.name));
       break;
     }
     case 'done':
       busy = false;
-      setStatus(m.rc === 0 ? `Xong (${(m.ms / 1000).toFixed(1)}s)` : `Dừng với lỗi r(${m.rc})`);
+      if (m.rc === 0) setStatus('done', (m.ms / 1000).toFixed(1)); else setStatus('failed', m.rc);
       if (m.browse) { showTab('data'); dataStart = 0; requestData(); }
       break;
     case 'state': state = m.state; renderVars(); renderFiles(); if ($('#tab-data').classList.contains('active')) requestData(); break;
@@ -118,21 +120,22 @@ function onMsg(ev) {
     }
     case 'text': if (m.purpose === 'editor') openInEditor(m.path.split('/').pop(), m.text); break;
     case 'data': renderData(m.data); break;
-    case 'mounted': mountedName = m.name; $('#cwd').textContent = '(' + m.name + ')'; append('txt', `\n(thư mục làm việc: ${m.name})\n`); break;
+    case 'mounted': mountedName = m.name; $('#cwd').textContent = '(' + m.name + ')'; append('txt', T('cwd', m.name)); break;
   }
 }
 
 function run(code, echo = true, record = null) {
-  if (!ready) { setStatus('Engine chưa sẵn sàng…'); return; }
-  if (busy) { setStatus('Đang chạy lệnh khác…'); return; }
+  if (!ready) { setStatus('notReady'); return; }
+  if (busy) { setStatus('busy'); return; }
   busy = true;
-  setStatus('Đang chạy…');
+  welcomeOnly = false;
+  setStatus('running');
   if (record) { history.push(record); hpos = history.length; addReview(record); }
   worker.postMessage({ type: 'run', code, echo });
 }
 function addReview(c) {
   const li = document.createElement('li');
-  li.textContent = c; li.title = 'Bấm: đưa vào ô Command · Bấm đúp: chạy lại';
+  li.textContent = c; li.title = T('reviewT');
   li.onclick = () => { $('#cmd').value = c; $('#cmd').focus(); };
   li.ondblclick = () => run(c, true, c);
   $('#review').appendChild(li);
@@ -163,7 +166,7 @@ function showTab(t) {
 document.querySelectorAll('.tabs button').forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
 $('#exSel').onchange = (e) => {
   const f = e.target.value; if (!f) return;
-  worker.postMessage({ type: 'readtext', path: '/examples/do/' + f, purpose: 'editor' });
+  worker.postMessage({ type: 'readtext', path: exDir() + f, purpose: 'editor' });
   e.target.value = '';
 };
 
@@ -176,9 +179,10 @@ function renderVars() {
     const tr = document.createElement('tr');
     tr.innerHTML = '<td></td><td></td>';
     tr.children[0].textContent = v.name; tr.children[1].textContent = v.label;
-    tr.title = 'Bấm đúp để chèn tên biến vào ô Command';
+    tr.title = T('varT');
     tr.onclick = () => {
       tb.querySelectorAll('tr').forEach((r) => r.classList.remove('sel')); tr.classList.add('sel');
+      delete $('#props').dataset.i18n;
       $('#props').innerHTML = `<b>${esc(v.name)}</b><br>Label: ${esc(v.label) || '—'}<br>Type: ${v.type}<br>Format: ${v.format}<br>Value label: ${esc(v.vallab) || '—'}<br><span class="muted">${state.N.toLocaleString()} obs</span>`;
     };
     tr.ondblclick = () => { const c = $('#cmd'); c.value += (c.value && !c.value.endsWith(' ') ? ' ' : '') + v.name; c.focus(); };
@@ -192,7 +196,7 @@ function renderFiles() {
   const ul = $('#files'); ul.innerHTML = '';
   for (const f of state.files) {
     const li = document.createElement('li');
-    const fn = document.createElement('span'); fn.className = 'fn'; fn.textContent = f.path; fn.title = `${f.path} (${(f.size / 1024).toFixed(1)} KB) — bấm để mở`;
+    const fn = document.createElement('span'); fn.className = 'fn'; fn.textContent = f.path; fn.title = T('fileT', f.path, (f.size / 1024).toFixed(1));
     fn.onclick = () => {
       const p = f.path.toLowerCase(), q = `"${f.path}"`;
       let c = null;
@@ -203,24 +207,24 @@ function renderFiles() {
       else if (/\.(txt|log|tex)$/.test(p)) c = `type ${q}`;
       if (c) { showTab('results'); run(c, true, c); } else worker.postMessage({ type: 'download', path: f.path });
     };
-    const dl = document.createElement('button'); dl.textContent = '⬇'; dl.title = 'Tải về máy';
+    const dl = document.createElement('button'); dl.textContent = '⬇'; dl.title = T('dl');
     dl.onclick = () => worker.postMessage({ type: 'download', path: f.path });
     li.append(fn, dl);
     ul.appendChild(li);
   }
-  if (!state.files.length) ul.innerHTML = '<li class="muted">(trống — tải file lên hoặc mở thư mục)</li>';
+  if (!state.files.length) ul.innerHTML = `<li class="muted">${T('noFiles')}</li>`;
 }
 async function uploadFiles(list) {
   for (const f of list) {
     const buf = await f.arrayBuffer();
     worker.postMessage({ type: 'upload', name: f.name, data: buf }, [buf]);
-    append('txt', `(đã tải lên ${f.name})\n`);
+    append('txt', T('uploaded', f.name));
   }
 }
 $('#fileUp').onchange = (e) => { uploadFiles(e.target.files); e.target.value = ''; };
 $('#btnZip').onclick = () => worker.postMessage({ type: 'zip' });
 async function mountFolder() {
-  if (!window.showDirectoryPicker) { alert('Trình duyệt này chưa hỗ trợ mở thư mục. Hãy dùng Chrome hoặc Edge, hoặc dùng "Tải file lên".'); return; }
+  if (!window.showDirectoryPicker) { alert(T('noDirPicker')); return; }
   try { const h = await window.showDirectoryPicker({ mode: 'readwrite' }); worker.postMessage({ type: 'mount', handle: h }); } catch (e) { /* cancelled */ }
 }
 $('#btnMount').onclick = mountFolder;
@@ -244,7 +248,7 @@ function renderData(d) {
       `<td class="${cls(d.cols[k])}" data-r="${d.start + i + 1}" data-c="${esc(d.cols[k])}"${editable ? ' contenteditable="true"' : ''}>${esc(x)}</td>`).join('') + '</tr>';
   });
   t.innerHTML = h + '</tbody>';
-  $('#dInfo').textContent = d.N ? ` Quan sát ${d.start + 1}–${Math.min(d.N, d.start + DCOUNT)} / ${d.N.toLocaleString()} ` : ' (chưa có dữ liệu) ';
+  $('#dInfo').textContent = d.N ? T('obsRange', d.start + 1, Math.min(d.N, d.start + DCOUNT), d.N.toLocaleString()) : T('noData');
   if (editable) {
     t.querySelectorAll('td[contenteditable]').forEach((td) => {
       const orig = td.textContent;
@@ -256,7 +260,7 @@ function renderData(d) {
         let val = isStr ? `"${v.replace(/"/g, "'")}"` : (v === '' ? '.' : v);
         if (!isStr && v !== '.' && v !== '' && isNaN(Number(v))) {
           const vl = state.vars.find((x) => x.name === td.dataset.c);
-          if (vl && vl.vallab) val = `"${v}":${vl.vallab}`; else { td.textContent = orig; setStatus('Giá trị phải là số'); return; }
+          if (vl && vl.vallab) val = `"${v}":${vl.vallab}`; else { td.textContent = orig; setStatus('mustNum'); return; }
         }
         const c = `replace ${td.dataset.c} = ${val} in ${td.dataset.r}`;
         run(c, true, c);
@@ -297,7 +301,7 @@ function refreshGraphs() {
   for (const g of gList) {
     const t = document.createElement('div');
     t.className = 'gt' + (g.id === gSelId ? ' active' : ''); t.title = g.name;
-    t.innerHTML = `<span>${esc(gLabel(g))}</span><button class="x" title="Đóng">×</button>`;
+    t.innerHTML = `<span>${esc(gLabel(g))}</span><button class="x" title="${T('close')}">×</button>`;
     t.onclick = (e) => { if (e.target.classList.contains('x')) return closeGraph(g.id); gSelId = g.id; gGridOn = false; refreshGraphs(); };
     tabs.appendChild(t);
   }
@@ -322,70 +326,70 @@ $('#gSave').onclick = () => { const g = gList.find((x) => x.id === gSelId); if (
 
 // ---------------------------------------------------------------- menus + command dialogs
 const V = '__vars__';
-const DIALOGS = {
-  describe: { t: 'Mô tả dữ liệu (describe)', f: [['vl', 'Biến (để trống = tất cả)', V]], b: (x) => `describe ${x.vl}` },
-  summarize: { t: 'Thống kê tóm tắt (summarize)', f: [['vl', 'Biến', V], ['detail', 'Chi tiết (detail)', 'check'], ['by', 'Theo nhóm (bysort)', 'var']],
+const DIALOGS = () => ({
+  describe: { t: L('Mô tả dữ liệu (describe)', 'Describe data (describe)'), f: [['vl', L('Biến (để trống = tất cả)', 'Variables (blank = all)'), V]], b: (x) => `describe ${x.vl}` },
+  summarize: { t: L('Thống kê tóm tắt (summarize)', 'Summary statistics (summarize)'), f: [['vl', L('Biến', 'Variables'), V], ['detail', L('Chi tiết (detail)', 'Detailed (detail)'), 'check'], ['by', L('Theo nhóm (bysort)', 'By group (bysort)'), 'var']],
     b: (x) => `${x.by ? `bysort ${x.by}: ` : ''}summarize ${x.vl}${x.detail ? ', detail' : ''}` },
-  tab1: { t: 'Bảng tần suất một chiều', f: [['v', 'Biến', 'var'], ['m', 'Hiện missing', 'check']], b: (x) => `tabulate ${x.v}${x.m ? ', missing' : ''}` },
-  tab2: { t: 'Bảng chéo hai chiều', f: [['r', 'Biến hàng', 'var'], ['c', 'Biến cột', 'var'], ['row', 'Phần trăm hàng', 'check'], ['col', 'Phần trăm cột', 'check'], ['chi2', 'Kiểm định chi2', 'check']],
+  tab1: { t: L('Bảng tần suất một chiều', 'One-way frequency table'), f: [['v', L('Biến', 'Variable'), 'var'], ['m', L('Hiện missing', 'Show missing'), 'check']], b: (x) => `tabulate ${x.v}${x.m ? ', missing' : ''}` },
+  tab2: { t: L('Bảng chéo hai chiều', 'Two-way table'), f: [['r', L('Biến hàng', 'Row variable'), 'var'], ['c', L('Biến cột', 'Column variable'), 'var'], ['row', L('Phần trăm hàng', 'Row percentages'), 'check'], ['col', L('Phần trăm cột', 'Column percentages'), 'check'], ['chi2', L('Kiểm định chi2', 'Chi-squared test'), 'check']],
     b: (x) => `tabulate ${x.r} ${x.c}${(x.row || x.col || x.chi2) ? ',' : ''}${x.row ? ' row' : ''}${x.col ? ' column' : ''}${x.chi2 ? ' chi2' : ''}` },
-  tabstat: { t: 'tabstat', f: [['vl', 'Biến', V], ['s', 'Thống kê', 'text:n mean sd min max'], ['by', 'Theo nhóm', 'var']],
+  tabstat: { t: 'tabstat', f: [['vl', L('Biến', 'Variables'), V], ['s', L('Thống kê', 'Statistics'), 'text:n mean sd min max'], ['by', L('Theo nhóm', 'By group'), 'var']],
     b: (x) => `tabstat ${x.vl}, statistics(${x.s})${x.by ? ` by(${x.by})` : ''}` },
-  corr: { t: 'Tương quan (pwcorr)', f: [['vl', 'Biến', V], ['star', 'Đánh dấu p<0.05', 'check']], b: (x) => `pwcorr ${x.vl}${x.star ? ', star(0.05) sig' : ''}` },
-  ttest: { t: 'Kiểm định t hai nhóm', f: [['v', 'Biến kết quả', 'var'], ['g', 'Biến nhóm (2 giá trị)', 'var']], b: (x) => `ttest ${x.v}, by(${x.g})` },
-  reg: { t: 'Hồi quy tuyến tính (regress)', f: [['y', 'Biến phụ thuộc', 'var'], ['x', 'Biến giải thích', V], ['vce', 'Sai số chuẩn', 'sel:|robust|cluster'], ['cl', 'Biến cluster', 'var']],
+  corr: { t: L('Tương quan (pwcorr)', 'Correlations (pwcorr)'), f: [['vl', L('Biến', 'Variables'), V], ['star', L('Đánh dấu p<0.05', 'Star p<0.05'), 'check']], b: (x) => `pwcorr ${x.vl}${x.star ? ', star(0.05) sig' : ''}` },
+  ttest: { t: L('Kiểm định t hai nhóm', 'Two-group t test'), f: [['v', L('Biến kết quả', 'Outcome variable'), 'var'], ['g', L('Biến nhóm (2 giá trị)', 'Group variable (2 values)'), 'var']], b: (x) => `ttest ${x.v}, by(${x.g})` },
+  reg: { t: L('Hồi quy tuyến tính (regress)', 'Linear regression (regress)'), f: [['y', L('Biến phụ thuộc', 'Dependent variable'), 'var'], ['x', L('Biến giải thích', 'Independent variables'), V], ['vce', L('Sai số chuẩn', 'Standard errors'), 'sel:|robust|cluster'], ['cl', L('Biến cluster', 'Cluster variable'), 'var']],
     b: (x) => `regress ${x.y} ${x.x}${x.vce === 'robust' ? ', vce(robust)' : x.vce === 'cluster' ? `, vce(cluster ${x.cl})` : ''}` },
-  logit: { t: 'Logit', f: [['y', 'Biến phụ thuộc (0/1)', 'var'], ['x', 'Biến giải thích', V]], b: (x) => `logit ${x.y} ${x.x}` },
-  count: { t: 'Mô hình biến đếm (poisson / nbreg)', f: [['m', 'Mô hình', 'sel:poisson|nbreg'], ['y', 'Biến phụ thuộc (số đếm)', 'var'], ['x', 'Biến giải thích', V], ['irr', 'Hiện IRR', 'check'], ['r', 'Robust', 'check']],
+  logit: { t: 'Logit', f: [['y', L('Biến phụ thuộc (0/1)', 'Dependent variable (0/1)'), 'var'], ['x', L('Biến giải thích', 'Independent variables'), V]], b: (x) => `logit ${x.y} ${x.x}` },
+  count: { t: L('Mô hình biến đếm (poisson / nbreg)', 'Count models (poisson / nbreg)'), f: [['m', L('Mô hình', 'Model'), 'sel:poisson|nbreg'], ['y', L('Biến phụ thuộc (số đếm)', 'Dependent variable (count)'), 'var'], ['x', L('Biến giải thích', 'Independent variables'), V], ['irr', L('Hiện IRR', 'Report IRR'), 'check'], ['r', 'Robust', 'check']],
     b: (x) => `${x.m} ${x.y} ${x.x}${x.irr || x.r ? ',' : ''}${x.irr ? ' irr' : ''}${x.r ? ' vce(robust)' : ''}` },
-  ppml: { t: 'Gravity PPML (ppmlhdfe)', f: [['y', 'Kim ngạch thương mại', 'var'], ['x', 'Biến giải thích', V], ['fe', 'Hiệu ứng cố định (absorb)', V], ['cl', 'Biến cluster (tùy chọn)', 'var']],
+  ppml: { t: L('Gravity PPML (ppmlhdfe)', 'Gravity PPML (ppmlhdfe)'), f: [['y', L('Kim ngạch thương mại', 'Trade flow'), 'var'], ['x', L('Biến giải thích', 'Independent variables'), V], ['fe', L('Hiệu ứng cố định (absorb)', 'Fixed effects (absorb)'), V], ['cl', L('Biến cluster (tùy chọn)', 'Cluster variable (optional)'), 'var']],
     b: (x) => `ppmlhdfe ${x.y} ${x.x}${x.fe ? `, absorb(${x.fe})` : ''}${x.cl ? `${x.fe ? '' : ','} vce(cluster ${x.cl})` : ''}` },
-  xtur: { t: 'Kiểm định nghiệm đơn vị dữ liệu bảng (xtunitroot)', f: [['y', 'Biến', 'var'], ['m', 'Kiểm định', 'sel:llc|ips|ht|breitung|fisher|hadri'], ['tr', 'Có xu thế (trend)', 'check'], ['dm', 'Loại trung bình chéo (demean)', 'check'], ['l', 'Số trễ ADF (vd: 1 hoặc aic 4)', 'text']],
+  xtur: { t: L('Kiểm định nghiệm đơn vị dữ liệu bảng (xtunitroot)', 'Panel unit-root tests (xtunitroot)'), f: [['y', L('Biến', 'Variable'), 'var'], ['m', L('Kiểm định', 'Test'), 'sel:llc|ips|ht|breitung|fisher|hadri'], ['tr', L('Có xu thế (trend)', 'Include trend'), 'check'], ['dm', L('Loại trung bình chéo (demean)', 'Remove cross-sectional means (demean)'), 'check'], ['l', L('Số trễ ADF (vd: 1 hoặc aic 4)', 'ADF lags (e.g. 1 or aic 4)'), 'text']],
     b: (x) => { const o = []; if (x.tr) o.push('trend'); if (x.dm) o.push('demean'); if (x.m === 'fisher') o.push('dfuller lags(' + (x.l || '1') + ')'); else if (x.l && x.m !== 'ht' && x.m !== 'hadri') o.push('lags(' + x.l + ')'); return `xtunitroot ${x.m} ${x.y}${o.length ? ', ' + o.join(' ') : ''}`; } },
-  gmm: { t: 'GMM động (xtabond2)', f: [['y', 'Biến phụ thuộc', 'var'], ['x', 'Biến giải thích (gồm L.y)', V], ['g', 'Biến GMM-style, vd: L.y', 'text'], ['iv', 'Biến IV-style', 'text'], ['s', 'Ước lượng', 'sel:system|difference'], ['tw', 'Two-step + robust (Windmeijer)', 'check']],
+  gmm: { t: L('GMM động (xtabond2)', 'Dynamic panel GMM (xtabond2)'), f: [['y', L('Biến phụ thuộc', 'Dependent variable'), 'var'], ['x', L('Biến giải thích (gồm L.y)', 'Regressors (including L.y)'), V], ['g', L('Biến GMM-style, vd: L.y', 'GMM-style variables, e.g. L.y'), 'text'], ['iv', L('Biến IV-style', 'IV-style variables'), 'text'], ['s', L('Ước lượng', 'Estimator'), 'sel:system|difference'], ['tw', 'Two-step + robust (Windmeijer)', 'check']],
     b: (x) => `xtabond2 ${x.y} ${x.x}, gmm(${x.g || 'L.' + x.y})${x.iv ? ' iv(' + x.iv + ')' : ''}${x.s === 'difference' ? ' noleveleq' : ''}${x.tw ? ' twostep robust' : ' robust'} small` },
-  xtbin: { t: 'Logit/Probit/Poisson dữ liệu bảng', f: [['c', 'Lệnh', 'sel:xtlogit|xtprobit|xtpoisson|xtnbreg'], ['y', 'Biến phụ thuộc', 'var'], ['x', 'Biến giải thích', V], ['m', 'Mô hình', 'sel:re|fe']],
+  xtbin: { t: L('Logit/Probit/Poisson dữ liệu bảng', 'Panel logit/probit/Poisson'), f: [['c', L('Lệnh', 'Command'), 'sel:xtlogit|xtprobit|xtpoisson|xtnbreg'], ['y', L('Biến phụ thuộc', 'Dependent variable'), 'var'], ['x', L('Biến giải thích', 'Independent variables'), V], ['m', L('Mô hình', 'Model'), 'sel:re|fe']],
     b: (x) => `${x.c} ${x.y} ${x.x}${x.c === 'xtprobit' ? '' : ', ' + x.m}` },
-  xtiv: { t: 'IV dữ liệu bảng (xtivreg)', f: [['y', 'Biến phụ thuộc', 'var'], ['x', 'Biến ngoại sinh', V], ['d', 'Biến nội sinh', 'var'], ['z', 'Biến công cụ', V], ['m', 'Mô hình', 'sel:fe|re|fd|be']],
+  xtiv: { t: L('IV dữ liệu bảng (xtivreg)', 'Panel IV (xtivreg)'), f: [['y', L('Biến phụ thuộc', 'Dependent variable'), 'var'], ['x', L('Biến ngoại sinh', 'Exogenous variables'), V], ['d', L('Biến nội sinh', 'Endogenous variable'), 'var'], ['z', L('Biến công cụ', 'Instruments'), V], ['m', L('Mô hình', 'Model'), 'sel:fe|re|fd|be']],
     b: (x) => `xtivreg ${x.y} ${x.x} (${x.d} = ${x.z}), ${x.m}` },
-  xtreg: { t: 'Hồi quy dữ liệu bảng (xtreg)', f: [['y', 'Biến phụ thuộc', 'var'], ['x', 'Biến giải thích', V], ['m', 'Mô hình', 'sel:fe|re|be'], ['r', 'Robust (cluster theo panel)', 'check']],
+  xtreg: { t: L('Hồi quy dữ liệu bảng (xtreg)', 'Panel regression (xtreg)'), f: [['y', L('Biến phụ thuộc', 'Dependent variable'), 'var'], ['x', L('Biến giải thích', 'Independent variables'), V], ['m', L('Mô hình', 'Model'), 'sel:fe|re|be'], ['r', L('Robust (cluster theo panel)', 'Robust (clustered by panel)'), 'check']],
     b: (x) => `xtreg ${x.y} ${x.x}, ${x.m}${x.r ? ' vce(robust)' : ''}` },
-  iv: { t: '2SLS (ivregress)', f: [['y', 'Biến phụ thuộc', 'var'], ['d', 'Biến nội sinh', 'var'], ['z', 'Biến công cụ', V], ['x', 'Biến ngoại sinh', V], ['r', 'Robust', 'check']],
+  iv: { t: '2SLS (ivregress)', f: [['y', L('Biến phụ thuộc', 'Dependent variable'), 'var'], ['d', L('Biến nội sinh', 'Endogenous variable'), 'var'], ['z', L('Biến công cụ', 'Instruments'), V], ['x', L('Biến ngoại sinh', 'Exogenous variables'), V], ['r', 'Robust', 'check']],
     b: (x) => `ivregress 2sls ${x.y} ${x.x} (${x.d} = ${x.z})${x.r ? ', vce(robust)' : ''}` },
-  rd: { t: 'RDD (rdrobust)', f: [['y', 'Biến kết quả', 'var'], ['x', 'Biến chạy', 'var'], ['c', 'Ngưỡng', 'text:0']], b: (x) => `rdrobust ${x.y} ${x.x}, c(${x.c})` },
-  psm: { t: 'PSM (psmatch2)', f: [['t', 'Biến can thiệp', 'var'], ['x', 'Biến kiểm soát', V], ['y', 'Biến kết quả', 'var'], ['k', 'Số láng giềng', 'text:1']],
+  rd: { t: 'RDD (rdrobust)', f: [['y', L('Biến kết quả', 'Outcome variable'), 'var'], ['x', L('Biến chạy', 'Running variable'), 'var'], ['c', L('Ngưỡng', 'Cutoff'), 'text:0']], b: (x) => `rdrobust ${x.y} ${x.x}, c(${x.c})` },
+  psm: { t: 'PSM (psmatch2)', f: [['t', L('Biến can thiệp', 'Treatment variable'), 'var'], ['x', L('Biến kiểm soát', 'Covariates'), V], ['y', L('Biến kết quả', 'Outcome variable'), 'var'], ['k', L('Số láng giềng', 'Number of neighbours'), 'text:1']],
     b: (x) => `psmatch2 ${x.t} ${x.x}, outcome(${x.y}) neighbor(${x.k}) common logit` },
-  did: { t: 'DID (didregress)', f: [['y', 'Biến kết quả', 'var'], ['t', 'Biến can thiệp', 'var'], ['g', 'Nhóm', 'var'], ['tm', 'Thời gian', 'var']],
+  did: { t: 'DID (didregress)', f: [['y', L('Biến kết quả', 'Outcome variable'), 'var'], ['t', L('Biến can thiệp', 'Treatment variable'), 'var'], ['g', L('Nhóm', 'Group'), 'var'], ['tm', L('Thời gian', 'Time'), 'var']],
     b: (x) => `didregress (${x.y}) (${x.t}), group(${x.g}) time(${x.tm})` },
-  hist: { t: 'Histogram', f: [['v', 'Biến', 'var'], ['n', 'Đường phân phối chuẩn', 'check'], ['by', 'Theo nhóm', 'var']],
+  hist: { t: 'Histogram', f: [['v', L('Biến', 'Variable'), 'var'], ['n', L('Đường phân phối chuẩn', 'Overlay normal density'), 'check'], ['by', L('Theo nhóm', 'By group'), 'var']],
     b: (x) => `histogram ${x.v}${(x.n || x.by) ? ',' : ''}${x.n ? ' normal' : ''}${x.by ? ` by(${x.by})` : ''}` },
-  scatter: { t: 'Biểu đồ phân tán', f: [['y', 'Trục Y', 'var'], ['x', 'Trục X', 'var'], ['fit', 'Thêm đường hồi quy', 'check']],
+  scatter: { t: L('Biểu đồ phân tán', 'Scatter plot'), f: [['y', L('Trục Y', 'Y axis'), 'var'], ['x', L('Trục X', 'X axis'), 'var'], ['fit', L('Thêm đường hồi quy', 'Add fitted line'), 'check']],
     b: (x) => x.fit ? `twoway (scatter ${x.y} ${x.x}) (lfit ${x.y} ${x.x})` : `scatter ${x.y} ${x.x}` },
-  line: { t: 'Biểu đồ đường', f: [['y', 'Trục Y', V], ['x', 'Trục X', 'var']], b: (x) => `twoway line ${x.y} ${x.x}, sort` },
-  box: { t: 'Box plot', f: [['v', 'Biến', 'var'], ['o', 'Theo nhóm', 'var']], b: (x) => `graph box ${x.v}${x.o ? `, over(${x.o})` : ''}` },
-  bar: { t: 'Biểu đồ cột (trung bình)', f: [['v', 'Biến', 'var'], ['o', 'Theo nhóm', 'var']], b: (x) => `graph bar (mean) ${x.v}${x.o ? `, over(${x.o})` : ''}` },
-  gen: { t: 'Tạo biến mới (generate)', f: [['n', 'Tên biến mới', 'text:'], ['e', 'Biểu thức', 'text:']], b: (x) => `generate ${x.n} = ${x.e}` },
-  keepif: { t: 'Giữ quan sát theo điều kiện', f: [['e', 'Điều kiện (vd. year >= 2018)', 'text:']], b: (x) => `keep if ${x.e}` },
-  xtset: { t: 'Khai báo dữ liệu bảng (xtset)', f: [['p', 'Biến panel', 'var'], ['t', 'Biến thời gian', 'var']], b: (x) => `xtset ${x.p} ${x.t}` },
-};
-const MENUS = [
-  ['File', [['Mở dữ liệu (.dta/.csv/.xlsx) từ máy…', () => $('#fileUp').click()], ['Mở thư mục làm việc…', mountFolder], ['-'],
-    ['Lưu dữ liệu hiện tại…', () => { const n = prompt('Tên file (.dta):', 'data.dta'); if (n) run(`save "${n}", replace`, true, `save "${n}", replace`); }],
-    ['Tải tất cả kết quả (.zip)', () => worker.postMessage({ type: 'zip' })], ['-'],
-    ['Do-file mới', () => { D.open('untitled' + (Date.now() % 1000) + '.do', ''); showTab('editor'); }], ['Mở do-file…', () => $('#doOpen').click()]]],
-  ['Edit', [['Xóa cửa sổ Results', () => { resultsEl.innerHTML = ''; }], ['Sao chép Results', () => navigator.clipboard.writeText(resultsEl.textContent)]]],
-  ['Data', [['Describe data', 'describe'], ['Data Editor (sửa)', () => { $('#dEdit').checked = true; showTab('data'); }], ['Data Browser (xem)', () => { $('#dEdit').checked = false; showTab('data'); }], ['-'],
-    ['Tạo biến mới…', 'gen'], ['Giữ quan sát theo điều kiện…', 'keepif'], ['Khai báo dữ liệu bảng (xtset)…', 'xtset'], ['-'],
-    ['Kiểm tra giá trị thiếu', () => run('misstable summarize', true, 'misstable summarize')], ['Codebook', () => run('codebook', true, 'codebook')]]],
-  ['Graphics', [['Histogram…', 'hist'], ['Biểu đồ phân tán…', 'scatter'], ['Biểu đồ đường…', 'line'], ['Box plot…', 'box'], ['Biểu đồ cột…', 'bar']]],
-  ['Statistics', [['Thống kê tóm tắt…', 'summarize'], ['Bảng tần suất…', 'tab1'], ['Bảng chéo…', 'tab2'], ['tabstat…', 'tabstat'], ['Tương quan…', 'corr'], ['Kiểm định t…', 'ttest'], ['-'],
-    ['Hồi quy OLS…', 'reg'], ['Logit…', 'logit'], ['Poisson / NegBin…', 'count'], ['Gravity PPML (ppmlhdfe)…', 'ppml'], ['Dữ liệu bảng (xtreg)…', 'xtreg'], ['GMM động (xtabond2)…', 'gmm'], ['Nghiệm đơn vị bảng (xtunitroot)…', 'xtur'], ['Logit/Probit/Poisson bảng…', 'xtbin'], ['IV dữ liệu bảng (xtivreg)…', 'xtiv'], ['-'],
+  line: { t: L('Biểu đồ đường', 'Line plot'), f: [['y', L('Trục Y', 'Y axis'), V], ['x', L('Trục X', 'X axis'), 'var']], b: (x) => `twoway line ${x.y} ${x.x}, sort` },
+  box: { t: 'Box plot', f: [['v', L('Biến', 'Variable'), 'var'], ['o', L('Theo nhóm', 'By group'), 'var']], b: (x) => `graph box ${x.v}${x.o ? `, over(${x.o})` : ''}` },
+  bar: { t: L('Biểu đồ cột (trung bình)', 'Bar chart (means)'), f: [['v', L('Biến', 'Variable'), 'var'], ['o', L('Theo nhóm', 'By group'), 'var']], b: (x) => `graph bar (mean) ${x.v}${x.o ? `, over(${x.o})` : ''}` },
+  gen: { t: L('Tạo biến mới (generate)', 'Create a new variable (generate)'), f: [['n', L('Tên biến mới', 'New variable name'), 'text:'], ['e', L('Biểu thức', 'Expression'), 'text:']], b: (x) => `generate ${x.n} = ${x.e}` },
+  keepif: { t: L('Giữ quan sát theo điều kiện', 'Keep observations if'), f: [['e', L('Điều kiện (vd. year >= 2018)', 'Condition (e.g. year >= 2018)'), 'text:']], b: (x) => `keep if ${x.e}` },
+  xtset: { t: L('Khai báo dữ liệu bảng (xtset)', 'Declare panel data (xtset)'), f: [['p', L('Biến panel', 'Panel variable'), 'var'], ['t', L('Biến thời gian', 'Time variable'), 'var']], b: (x) => `xtset ${x.p} ${x.t}` },
+});
+const MENUS = () => [
+  ['File', [[L('Mở dữ liệu (.dta/.csv/.xlsx) từ máy…', 'Open data (.dta/.csv/.xlsx) from your computer…'), () => $('#fileUp').click()], [L('Mở thư mục làm việc…', 'Open working folder…'), mountFolder], ['-'],
+    [L('Lưu dữ liệu hiện tại…', 'Save current data…'), () => { const n = prompt(T('fnPrompt'), 'data.dta'); if (n) run(`save "${n}", replace`, true, `save "${n}", replace`); }],
+    [L('Tải tất cả kết quả (.zip)', 'Download all results (.zip)'), () => worker.postMessage({ type: 'zip' })], ['-'],
+    [L('Do-file mới', 'New do-file'), () => { D.open('untitled' + (Date.now() % 1000) + '.do', ''); showTab('editor'); }], [L('Mở do-file…', 'Open do-file…'), () => $('#doOpen').click()]]],
+  ['Edit', [[L('Xóa cửa sổ Results', 'Clear Results window'), () => { resultsEl.innerHTML = ''; }], [L('Sao chép Results', 'Copy Results'), () => navigator.clipboard.writeText(resultsEl.textContent)]]],
+  ['Data', [['Describe data', 'describe'], [L('Data Editor (sửa)', 'Data Editor (edit)'), () => { $('#dEdit').checked = true; showTab('data'); }], [L('Data Browser (xem)', 'Data Browser (browse)'), () => { $('#dEdit').checked = false; showTab('data'); }], ['-'],
+    [L('Tạo biến mới…', 'Create new variable…'), 'gen'], [L('Giữ quan sát theo điều kiện…', 'Keep observations if…'), 'keepif'], [L('Khai báo dữ liệu bảng (xtset)…', 'Declare panel data (xtset)…'), 'xtset'], ['-'],
+    [L('Kiểm tra giá trị thiếu', 'Missing values'), () => run('misstable summarize', true, 'misstable summarize')], ['Codebook', () => run('codebook', true, 'codebook')]]],
+  ['Graphics', [['Histogram…', 'hist'], [L('Biểu đồ phân tán…', 'Scatter plot…'), 'scatter'], [L('Biểu đồ đường…', 'Line plot…'), 'line'], ['Box plot…', 'box'], [L('Biểu đồ cột…', 'Bar chart…'), 'bar']]],
+  ['Statistics', [[L('Thống kê tóm tắt…', 'Summary statistics…'), 'summarize'], [L('Bảng tần suất…', 'Frequency table…'), 'tab1'], [L('Bảng chéo…', 'Two-way table…'), 'tab2'], ['tabstat…', 'tabstat'], [L('Tương quan…', 'Correlations…'), 'corr'], [L('Kiểm định t…', 't test…'), 'ttest'], ['-'],
+    [L('Hồi quy OLS…', 'OLS regression…'), 'reg'], ['Logit…', 'logit'], ['Poisson / NegBin…', 'count'], ['Gravity PPML (ppmlhdfe)…', 'ppml'], [L('Dữ liệu bảng (xtreg)…', 'Panel regression (xtreg)…'), 'xtreg'], [L('GMM động (xtabond2)…', 'Dynamic panel GMM (xtabond2)…'), 'gmm'], [L('Nghiệm đơn vị bảng (xtunitroot)…', 'Panel unit roots (xtunitroot)…'), 'xtur'], [L('Logit/Probit/Poisson bảng…', 'Panel logit/probit/Poisson…'), 'xtbin'], [L('IV dữ liệu bảng (xtivreg)…', 'Panel IV (xtivreg)…'), 'xtiv'], ['-'],
     ['IV / 2SLS…', 'iv'], ['RDD (rdrobust)…', 'rd'], ['PSM (psmatch2)…', 'psm'], ['DID (didregress)…', 'did']]],
-  ['Help', [['Danh sách lệnh (help)', () => run('help', true, 'help')], ['Hướng dẫn sử dụng web', () => $('#helpDlg').showModal()]]],
+  ['Help', [[L('Danh sách lệnh (help)', 'Command list (help)'), () => run('help', true, 'help')], [L('Hướng dẫn sử dụng web', 'How to use this site'), () => $('#helpDlg').showModal()]]],
 ];
 function buildMenus() {
-  const mb = $('#menubar');
-  for (const [title, items] of MENUS) {
+  const mb = $('#menubar'); mb.innerHTML = '';
+  for (const [title, items] of MENUS()) {
     const mi = document.createElement('div'); mi.className = 'mi'; mi.textContent = title;
     const dd = document.createElement('div'); dd.className = 'dd';
     for (const [lab, act] of items) {
@@ -393,7 +397,7 @@ function buildMenus() {
       const it = document.createElement('div'); it.textContent = lab;
       it.onclick = () => {
         if (typeof act === 'function') act();
-        else if (DIALOGS[act]) openDialog(act);
+        else if (DIALOGS()[act]) openDialog(act);
         else { showTab('results'); run(act, true, act); }
       };
       dd.appendChild(it);
@@ -402,7 +406,7 @@ function buildMenus() {
   }
 }
 function openDialog(key) {
-  const spec = DIALOGS[key];
+  const spec = DIALOGS()[key];
   $('#cdTitle').textContent = spec.t;
   const body = $('#cdBody'); body.innerHTML = '';
   const get = {};
@@ -419,7 +423,7 @@ function openDialog(key) {
       el.onchange = () => preview(); continue;
     } else if (type.startsWith('sel:')) {
       el = document.createElement('select');
-      for (const o of type.slice(4).split('|')) { const op = document.createElement('option'); op.value = o; op.textContent = o || '(mặc định)'; el.appendChild(op); }
+      for (const o of type.slice(4).split('|')) { const op = document.createElement('option'); op.value = o; op.textContent = o || T('dflt'); el.appendChild(op); }
       get[id] = () => el.value;
     } else {
       el = document.createElement('input'); el.type = 'text'; el.value = type.split(':')[1] || ''; get[id] = () => el.value.trim();
@@ -439,9 +443,29 @@ function openDialog(key) {
 $('#btnStop').onclick = () => {
   if (!busy) return;
   worker.terminate(); busy = false; ready = false;
-  append('err', '\n--Break--\n(Đã dừng. Engine được khởi động lại; dữ liệu trong bộ nhớ đã bị xóa.)\n');
+  append('err', T('brk'));
   startWorker();
 };
 $('#btnHelp').onclick = (e) => { e.preventDefault(); $('#helpDlg').showModal(); };
+
+// ---------------------------------------------------------------- language (VI / EN)
+// examples = {vi: [...], en: [...]}: the example do-files shipped for each language
+let examples = { vi: [], en: [] }, welcomeOnly = false;
+const exDir = () => (I18N.lang === 'en' && examples.en.length ? '/examples/do_en/' : '/examples/do/');
+function fillExamples() {
+  const sel = $('#exSel'); sel.length = 1;
+  const list = I18N.lang === 'en' && examples.en.length ? examples.en : examples.vi;
+  for (const f of list) { const o = document.createElement('option'); o.value = f; o.textContent = f; sel.appendChild(o); }
+}
+function welcome() {
+  append('txt', T('welcome')); append('err', T('welcomeWarn')); append('txt', T('welcomeHint'));
+  welcomeOnly = true;
+}
+window.addEventListener('langchange', () => {
+  buildMenus(); fillExamples(); renderFiles(); setStatus(...lastStatus);
+  if ($('#tab-data').classList.contains('active')) requestData();
+  if (worker && ready) worker.postMessage({ type: 'lang', lang: I18N.lang });
+  if (welcomeOnly) { resultsEl.innerHTML = ''; welcome(); }
+});
 buildMenus();
 startWorker();

@@ -740,9 +740,12 @@ def cmd_webuse(ip, cmd, rest, by):
         d.filename = nm
         ip.data = d
     except Exception as e:  # noqa: BLE001
-        raise StataError(f'file {nm} not found\n(Trình duyệt chặn tải trực tiếp từ stata-press.com. Hãy tải '
-                         f'https://www.stata-press.com/data/r18/{nm} về máy rồi đặt vào thư mục làm việc '
-                         f'hoặc kéo thả vào web, sau đó chạy lại.)', 601)
+        from .i18n import tr
+        raise StataError(f'file {nm} not found\n' + tr(
+            f'(Trình duyệt chặn tải trực tiếp từ stata-press.com. Hãy tải https://www.stata-press.com/data/r18/{nm} '
+            f'về máy rồi đặt vào thư mục làm việc hoặc kéo thả vào web, sau đó chạy lại.)',
+            f'(The browser blocks direct downloads from stata-press.com. Download https://www.stata-press.com/data/r18/{nm}, '
+            f'put it in the working folder or drag it onto the page, then run again.)'), 601)
 
 
 @command('save')

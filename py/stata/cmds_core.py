@@ -988,25 +988,27 @@ def cmd_type(ip, cmd, rest, by):
         ip.txt(f.read() + '\n')
 
 
-HELP = {
-    'Dữ liệu': 'use, save, import excel/delimited, export excel/delimited, webuse, merge, append, collapse, reshape*, describe, codebook, list, browse, count, misstable, xtset, tsset',
-    'Biến': 'generate, replace, egen, drop, keep, rename, order, sort, gsort, label, recode, encode, decode, destring, tostring, split, format, duplicates, expand, fillin, contract, tsfill, winsor2, egen concat/rowfirst/rowlast/rowmedian/anymatch/anycount',
-    'Mô tả': 'summarize [, detail], tabulate [, row col chi2], tabstat, ttest, mean, correlate, pwcorr, xtsum, xtdescribe',
-    'Đồ thị': 'histogram, kdensity, scatter, twoway (scatter/line/connected/lfit/qfit/lfitci/rcap/rarea/bar/function), graph box/bar/matrix/combine/export, coefplot, marginsplot, rvfplot, pnorm, qnorm',
-    'Hồi quy': 'regress, predict, xtreg fe/re/be, reghdfe, areg, logit, probit, test, testparm, lincom, margins, hausman, estat hettest/ovtest/vif/ic',
-    'Biến rời rạc': 'poisson [, irr exposure() offset()], nbreg, ppmlhdfe (gravity, absorb()), tobit [, ll() ul()], ologit, oprobit, mlogit [, baseoutcome() rrr]',
-    'Chuỗi thời gian': 'dfuller, pperron, kpss, zandrews, corrgram, ac, pac, wntestq, tsfilter, arima, arch/garch/egarch/tarch, var, varsoc, vargranger, varstable, varlmar, varnorm, svar, irf create/table/graph, vecrank, vec, vecstable, ardl (+ estat ectest/btest), tsappend',
-    'Dữ liệu bảng nâng cao': 'xtabond2 (diff/system GMM, Hansen, Sargan, AR(1)/AR(2)), xtabond, xtdpdsys, estat abond/sargan, xtunitroot llc/ips/ht/breitung/fisher/hadri, xtcointtest kao, xtgls, xtpcse, xtscc, xttest0, xttest3, xtserial, xtcsd',
-    'Bảng phi tuyến & IV': 'xtlogit fe/re, xtprobit re, xtpoisson fe/re, xtnbreg fe/re, xtivreg fe/fd/be/re, xthtaylor (amacurdy)',
-    'Bảng dị biệt & ngưỡng': 'xtmg (MG, cce, augment), xtpmg (pmg, mg, dfe), xthreg (Hansen threshold), xtqreg (MM-QR), qregpd',
-    'IV': 'ivregress 2sls, ivreg2, estat firststage/endogenous/overid, weakivtest',
-    'RDD': 'rdrobust, rdbwselect, rdplot, rddensity',
-    'PSM': 'psmatch2, pstest, psgraph, teffects psmatch, kmatch',
-    'DID': 'didregress, xtdidregress, estat ptrend/trendplots/granger, csdid (+ estat event), sdid',
-    'SCM': 'synth, synth2',
-    'RCT': 'ritest, ttest, regress',
-    'Bảng kết quả': 'eststo, esttab, estout, estpost, estimates store/restore/table, outreg2',
-    'Lập trình': 'local, global, scalar, matrix, display, foreach, forvalues, while, if/else, quietly, capture, by/bysort, preserve/restore, tempfile, postfile, file, do, log',
+from .i18n import tr  # noqa: E402
+
+HELP = {  # group: ((Vietnamese, English), commands)
+    ('Dữ liệu', 'Data'): 'use, save, import excel/delimited, export excel/delimited, webuse, merge, append, collapse, reshape*, describe, codebook, list, browse, count, misstable, xtset, tsset',
+    ('Biến', 'Variables'): 'generate, replace, egen, drop, keep, rename, order, sort, gsort, label, recode, encode, decode, destring, tostring, split, format, duplicates, expand, fillin, contract, tsfill, winsor2, egen concat/rowfirst/rowlast/rowmedian/anymatch/anycount',
+    ('Mô tả', 'Descriptive'): 'summarize [, detail], tabulate [, row col chi2], tabstat, ttest, mean, correlate, pwcorr, xtsum, xtdescribe',
+    ('Đồ thị', 'Graphs'): 'histogram, kdensity, scatter, twoway (scatter/line/connected/lfit/qfit/lfitci/rcap/rarea/bar/function), graph box/bar/matrix/combine/export, coefplot, marginsplot, rvfplot, pnorm, qnorm',
+    ('Hồi quy', 'Regression'): 'regress, predict, xtreg fe/re/be, reghdfe, areg, logit, probit, test, testparm, lincom, margins, hausman, estat hettest/ovtest/vif/ic',
+    ('Biến rời rạc', 'Discrete outcomes'): 'poisson [, irr exposure() offset()], nbreg, ppmlhdfe (gravity, absorb()), tobit [, ll() ul()], ologit, oprobit, mlogit [, baseoutcome() rrr]',
+    ('Chuỗi thời gian', 'Time series'): 'dfuller, pperron, kpss, zandrews, corrgram, ac, pac, wntestq, tsfilter, arima, arch/garch/egarch/tarch, var, varsoc, vargranger, varstable, varlmar, varnorm, svar, irf create/table/graph, vecrank, vec, vecstable, ardl (+ estat ectest/btest), tsappend',
+    ('Dữ liệu bảng nâng cao', 'Advanced panel'): 'xtabond2 (diff/system GMM, Hansen, Sargan, AR(1)/AR(2)), xtabond, xtdpdsys, estat abond/sargan, xtunitroot llc/ips/ht/breitung/fisher/hadri, xtcointtest kao, xtgls, xtpcse, xtscc, xttest0, xttest3, xtserial, xtcsd',
+    ('Bảng phi tuyến & IV', 'Panel nonlinear & IV'): 'xtlogit fe/re, xtprobit re, xtpoisson fe/re, xtnbreg fe/re, xtivreg fe/fd/be/re, xthtaylor (amacurdy)',
+    ('Bảng dị biệt & ngưỡng', 'Panel heterogeneity'): 'xtmg (MG, cce, augment), xtpmg (pmg, mg, dfe), xthreg (Hansen threshold), xtqreg (MM-QR), qregpd',
+    ('IV', 'IV'): 'ivregress 2sls, ivreg2, estat firststage/endogenous/overid, weakivtest',
+    ('RDD', 'RDD'): 'rdrobust, rdbwselect, rdplot, rddensity',
+    ('PSM', 'PSM'): 'psmatch2, pstest, psgraph, teffects psmatch, kmatch',
+    ('DID', 'DID'): 'didregress, xtdidregress, estat ptrend/trendplots/granger, csdid (+ estat event), sdid',
+    ('SCM', 'SCM'): 'synth, synth2',
+    ('RCT', 'RCT'): 'ritest, ttest, regress',
+    ('Bảng kết quả', 'Output tables'): 'eststo, esttab, estout, estpost, estimates store/restore/table, outreg2',
+    ('Lập trình', 'Programming'): 'local, global, scalar, matrix, display, foreach, forvalues, while, if/else, quietly, capture, by/bysort, preserve/restore, tempfile, postfile, file, do, log',
 }
 
 
@@ -1018,12 +1020,14 @@ def cmd_help(ip, cmd, rest, by):
         name = r[0]
         full = ALIASES_get(name)
         if full in COMMANDS_get():
-            out.txt(f"{full}: lệnh có trong Stata Web. Cú pháp theo Stata gốc; xem tài liệu Stata: https://www.stata.com/manuals/\n")
+            out.txt(tr(f"{full}: lệnh có trong Stata Web. Cú pháp theo Stata gốc; xem tài liệu Stata: https://www.stata.com/manuals/\n",
+                       f"{full}: supported by Stata Web. Syntax follows Stata; see the Stata manuals: https://www.stata.com/manuals/\n"))
         else:
             out.err(f"help for {name} not found\n")
         return
-    out.txt('Stata Web — các lệnh được hỗ trợ (theo nhóm)\n' + '-' * 78 + '\n')
-    for k, v in HELP.items():
+    out.txt(tr('Stata Web — các lệnh được hỗ trợ (theo nhóm)', 'Stata Web — supported commands (by group)') + '\n' + '-' * 78 + '\n')
+    for (kvi, ken), v in HELP.items():
+        k = tr(kvi, ken)
         out.res(f'{k:>14}') ; out.txt(' │ ')
         line, first = '', True
         for w in v.split(', '):
@@ -1031,7 +1035,7 @@ def cmd_help(ip, cmd, rest, by):
                 out.txt(('' if first else ' ' * 17) + line.rstrip(', ') + '\n'); line, first = '', False
             line += w + ', '
         out.txt(('' if first else ' ' * 17) + line.rstrip(', ') + '\n')
-    out.txt('-' * 78 + '\n(* = hỗ trợ một phần.) Gõ  help <lệnh>  để kiểm tra một lệnh.\n')
+    out.txt('-' * 78 + '\n' + tr('(* = hỗ trợ một phần.) Gõ  help <lệnh>  để kiểm tra một lệnh.', '(* = partly supported.) Type  help <command>  to check a command.') + '\n')
 
 
 def ALIASES_get(n):

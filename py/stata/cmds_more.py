@@ -451,7 +451,8 @@ def cmd_sktest(ip, cmd, rest, by):
         chi = zs ** 2 + zk ** 2
         ip.txt('%12s |' % abbrev(v, 12)); ip.res('%10s%15.4f%15.4f%10.2f%13.4f\n' % (comma_int(len(x)), ps, pk, chi, st.chi2.sf(chi, 2)))
         ip.set_r(scalars={'N': len(x), 'P_skew': ps, 'P_kurt': pk, 'chi2': chi, 'P_chi2': st.chi2.sf(chi, 2)})
-    ip.txt('(chi2 kết hợp chưa áp dụng hiệu chỉnh Royston của Stata)\n')
+    from .i18n import tr
+    ip.txt(tr('(chi2 kết hợp chưa áp dụng hiệu chỉnh Royston của Stata)', '(joint chi2 does not apply Stata\'s Royston adjustment)') + '\n')
 
 
 @command('mvencode', 'mvdecode')
