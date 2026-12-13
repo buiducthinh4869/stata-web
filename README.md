@@ -13,6 +13,7 @@ Stata Web runs Stata-style do-files entirely in the browser (Python/Pyodide), fo
 
 - Open a folder on your computer (Chrome/Edge) so `use`, `save`, `graph export`, `esttab using`, `outreg2`, `log using` read and write it directly; in other browsers, drag files in and download results.
 - Your data never leave your computer.
+- Large files (e.g. CEPII BACI): files over 32 MB are read straight from disk when needed instead of being copied into the browser's memory; `import delimited` and `use` read them block by block. Load only what you need with `use varlist if exp using file.dta` (the `if` is applied while reading). Everything in memory is stored as double, so a year of BACI (~10 million rows) needs about 0.5 GB, and the browser allows about 2–4 GB in total.
 - Eight example do-files in English (`examples/do_en`) and Vietnamese (`examples/do`), all using real data downloaded directly from GitHub. Type `help` for the list of supported commands.
 
 **Important:** Stata Web is an emulator for teaching and research and is not a substitute for Stata. All results are for reference only; users are responsible for checking them in Stata before using them in research, theses or publications. Stata Web accepts no liability for how results are used.
@@ -30,6 +31,7 @@ Ngoài ra có các mô hình phi tuyến poisson, nbreg, ppmlhdfe, tobit, ologit
 - Mở một thư mục trên máy (Chrome/Edge) để `use`, `save`, `graph export`, `esttab using`, `outreg2`, `log using` đọc/ghi trực tiếp.
 - Trình duyệt khác: kéo thả file lên, tải kết quả về (từng file hoặc .zip).
 - Dữ liệu không rời khỏi máy người dùng.
+- Dữ liệu lớn (ví dụ CEPII BACI): file trên 32 MB được đọc thẳng từ ổ đĩa khi cần, không chép vào bộ nhớ của trình duyệt; `import delimited` và `use` đọc từng khối. Chỉ nạp phần cần dùng bằng `use danh_sách_biến if điều_kiện using file.dta` (điều kiện `if` được áp dụng ngay khi đọc). Dữ liệu trong bộ nhớ lưu dạng double, nên một năm BACI (khoảng 10 triệu dòng) cần khoảng 0,5 GB, trong khi trình duyệt chỉ cho dùng khoảng 2–4 GB.
 
 ## Lưu ý quan trọng
 

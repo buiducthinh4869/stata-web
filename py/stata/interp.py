@@ -12,6 +12,8 @@ from .errors import StataError, ExitDo
 from .fmt import fmt_num, num_to_macro, display_num
 from .syntax import split_top, find_top, unquote, find_cq_end
 
+BIGFILES = os.environ.get('STATAWEB_BIGFILES', '/bigfiles')   # read-only mount of large input files (worker.js)
+
 COMMANDS = {}
 ALIASES = {}
 
@@ -212,6 +214,7 @@ class Interp:
         self.files = {}
         self.postfiles = {}
         self.tmpcount = 0
+        self.big_deletes = []   # large on-disk files erased by the do-file (removed by worker.js)
         self.workdir = workdir
         self.echo = echo
         self.depth = 0
@@ -681,6 +684,19 @@ class Interp:
             self.out.write(f'r({e.rc});\n\n', 'err')
             self.rc = e.rc
             return e.rc
+        except MemoryError:
+            from .i18n import tr
+            self.err('op. sys. refuses to provide memory\n')
+            self.out.write(tr(
+                '(Trình duyệt không cấp đủ bộ nhớ. Hãy chỉ nạp phần dữ liệu cần dùng, ví dụ '
+                '`use biến1 biến2 if năm==2020 using file.dta` hoặc `keep`/`collapse` sớm; '
+                'đóng các tab khác rồi chạy lại.)\n',
+                '(The browser could not provide enough memory. Load only what you need, e.g. '
+                '`use var1 var2 if year==2020 using file.dta`, or `keep`/`collapse` early; '
+                'close other tabs and run again.)\n'), 'txt')
+            self.out.write('r(909);\n\n', 'err')
+            self.rc = 909
+            return 909
         except Exception as e:  # noqa: BLE001  internal error -> Stata-like failure
             import traceback
             self.err(f'internal error: {type(e).__name__}: {e}\n')
@@ -1101,19 +1117,42 @@ class Interp:
         if fn.startswith('http://') or fn.startswith('https://'):
             return fn
         if must_exist and not os.path.exists(fn):
+            # large files from the user's folder are not copied into memory: the web page
+            # exposes them read-only under BIGFILES, mirroring their place in the workdir
+            ab = os.path.abspath(fn)
+            wd = os.path.abspath(self.workdir)
+            if os.path.isdir(BIGFILES) and (ab == wd or ab.startswith(wd + os.sep)):
+                cand = os.path.join(BIGFILES, os.path.relpath(ab, wd))
+                if os.path.exists(cand):
+                    return cand
             base = os.path.basename(fn)
             for cand in (os.path.join(self.workdir, base), base, os.path.join('/examples/data', base)):
                 if os.path.exists(cand):
                     return cand
-            # search workdir recursively
-            for root, _, files in os.walk(self.workdir):
-                if base in files:
-                    return os.path.join(root, base)
+            # search workdir (and the large-file area) recursively
+            for top in (self.workdir, BIGFILES):
+                for root, _, files in os.walk(top):
+                    if base in files:
+                        return os.path.join(root, base)
             raise StataError(f'file {fn} not found', 601)
         if not must_exist and re.match(r'^[A-Za-z]:/', fn):
             # windows absolute path: map into workdir keeping relative part after last known dir
             fn = os.path.join(self.workdir, os.path.basename(fn))
         return fn
+
+    def big_path(self, path):
+        """Read-only copy of a large file of the user's folder (see BIGFILES), or None."""
+        if not os.path.isdir(BIGFILES):
+            return None
+        ab, wd = os.path.abspath(path), os.path.abspath(self.workdir)
+        if not ab.startswith(wd + os.sep):
+            return None
+        cand = os.path.join(BIGFILES, os.path.relpath(ab, wd))
+        return cand if os.path.isfile(cand) else None
+
+    def exists(self, path):
+        """os.path.exists that also sees large files kept on disk by the web page."""
+        return os.path.exists(path) or self.big_path(path) is not None
 
     def tempname(self, prefix='__'):
         self.tmpcount += 1

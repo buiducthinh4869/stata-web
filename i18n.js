@@ -97,6 +97,8 @@
     dl: ['Tải về máy', 'Download'],
     noFiles: ['(trống — tải file lên hoặc mở thư mục)', '(empty — upload files or open a folder)'],
     uploaded: ['(đã tải lên {0})\n', '(uploaded {0})\n'],
+    uploadedBig: ['(đã mở {0}, {1} MB: file lớn được đọc trực tiếp từ máy, không chép vào bộ nhớ)\n', '(opened {0}, {1} MB: large file read directly from your computer, not copied into memory)\n'],
+    bigInFolder: ['({0} file lớn (> 32 MB) được đọc trực tiếp từ ổ đĩa khi cần, không chép vào bộ nhớ)\n', '({0} large file(s) (> 32 MB) are read from disk when needed, not copied into memory)\n'],
     noDirPicker: ['Trình duyệt này chưa hỗ trợ mở thư mục. Hãy dùng Chrome hoặc Edge, hoặc dùng "Tải file lên".', 'This browser cannot open folders. Use Chrome or Edge, or use "Upload files".'],
     obsRange: [' Quan sát {0}–{1} / {2} ', ' Observations {0}–{1} of {2} '],
     noData: [' (chưa có dữ liệu) ', ' (no data in memory) '],

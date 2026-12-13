@@ -1064,7 +1064,7 @@ def _graph_export(ip, body):
     mfig = figs.get(nm)
     if mfig is None:
         raise StataError('no graph in memory', 693)
-    if os.path.exists(path) and not p.opts.has('replace'):
+    if ip.exists(path) and not p.opts.has('replace'):
         raise StataError(f'file {fn} already exists', 602)
     ext = os.path.splitext(path)[1].lower().lstrip('.') or 'png'
     w = p.opts.get('width')

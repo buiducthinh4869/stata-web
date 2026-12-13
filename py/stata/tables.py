@@ -371,7 +371,7 @@ def _write_out(ip, p, T, models, titles, title):
     fn = p.using
     path = ip.path(fn)
     ext = os.path.splitext(path)[1].lower()
-    if os.path.exists(path) and not (p.opts.has('replace') or p.opts.has('append')):
+    if ip.exists(path) and not (p.opts.has('replace') or p.opts.has('append')):
         raise StataError(f'file {fn} already exists', 602)
     os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
     if ext == '.rtf' or p.opts.has('rtf'):

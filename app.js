@@ -120,7 +120,7 @@ function onMsg(ev) {
     }
     case 'text': if (m.purpose === 'editor') openInEditor(m.path.split('/').pop(), m.text); break;
     case 'data': renderData(m.data); break;
-    case 'mounted': mountedName = m.name; $('#cwd').textContent = '(' + m.name + ')'; append('txt', T('cwd', m.name)); break;
+    case 'mounted': mountedName = m.name; $('#cwd').textContent = '(' + m.name + ')'; append('txt', T('cwd', m.name)); if (m.big) append('txt', T('bigInFolder', m.big)); break;
   }
 }
 
@@ -214,11 +214,13 @@ function renderFiles() {
   }
   if (!state.files.length) ul.innerHTML = `<li class="muted">${T('noFiles')}</li>`;
 }
+const BIG_MB = 32;
 async function uploadFiles(list) {
   for (const f of list) {
-    const buf = await f.arrayBuffer();
-    worker.postMessage({ type: 'upload', name: f.name, data: buf }, [buf]);
-    append('txt', T('uploaded', f.name));
+    // the File itself goes to the worker: large files are then read from disk on demand
+    worker.postMessage({ type: 'upload', name: f.name, file: f });
+    if (f.size > BIG_MB * 1024 * 1024) append('txt', T('uploadedBig', f.name, (f.size / 1048576).toFixed(0)));
+    else append('txt', T('uploaded', f.name));
   }
 }
 $('#fileUp').onchange = (e) => { uploadFiles(e.target.files); e.target.value = ''; };

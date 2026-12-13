@@ -677,20 +677,42 @@ def cmd_use(ip, cmd, rest, by):
         vars_ = None
     if ip.data.n and not p.opts.has('clear') and False:
         raise StataError('no; dataset in memory has changed since last saved', 4)
-    d = _load_dataset(ip, fn)
+    # Large files: read only the requested variables, and apply `if` block by block,
+    # so that only what is kept is ever held in memory.
+    chunk_if = bool(p.if_exp) and not p.in_range and not re.search(r'(?<![A-Za-z0-9_])_[nN](?![A-Za-z0-9_])', p.if_exp)
+    path = _dataset_path(ip, fn)
+    columns = None
     if vars_:
-        keep = d.expand_varlist(vars_)
-        d.drop_vars([v for v in d.vars if v not in keep])
-    if p.if_exp or p.in_range:
+        from .data import read_dta_header
+        hd = Data()
+        hd.vars = read_dta_header(path)
+        hd.cols = {v: None for v in hd.vars}
+        want = set(hd.expand_varlist(vars_))
+        columns = [v for v in hd.vars if v in want]     # file order, as before
+    row_filter = None
+    if chunk_if:
+        def row_filter(blk):
+            old = ip.data
+            ip.data = blk
+            try:
+                return ip.mark(p, blk)
+            finally:
+                ip.data = old
+    d = read_dta(path, columns=columns, row_filter=row_filter)
+    d.filename = os.path.basename(path)
+    if (p.if_exp and not chunk_if) or p.in_range:
         old = ip.data
         ip.data = d
-        m = ip.mark(p, d)
+        try:
+            m = ip.mark(p, d)
+        finally:
+            ip.data = old
         d.keep_obs(m)
-        ip.data = old
     ip.data = d
 
 
-def _load_dataset(ip, fn):
+def _dataset_path(ip, fn):
+    """Local path of a dataset given to `use` (downloading a URL once into the working folder)."""
     fn = fn.strip()
     if fn.startswith('http'):
         base = os.path.basename(fn)
@@ -698,20 +720,20 @@ def _load_dataset(ip, fn):
         for cand in (local, os.path.join(ip.workdir, 'data', base), os.path.join(ip.workdir, base),
                      os.path.join('/examples/data', base)):
             if os.path.exists(cand):
-                d = read_dta(cand)
-                d.filename = base
-                return d
+                return cand
         try:
             from .web import fetch_bytes
             data = fetch_bytes(fn)
             with open(local, 'wb') as f:
                 f.write(data)
-            d = read_dta(local)
-            d.filename = base
-            return d
+            return local
         except Exception as e:  # noqa: BLE001
             raise StataError(f'file {fn} could not be opened ({e})', 601)
-    path = ip.path(fn, must_exist=True, ext='.dta')
+    return ip.path(fn, must_exist=True, ext='.dta')
+
+
+def _load_dataset(ip, fn):
+    path = _dataset_path(ip, fn)
     d = read_dta(path)
     d.filename = os.path.basename(path)
     return d
@@ -753,7 +775,7 @@ def cmd_save(ip, cmd, rest, by):
     p = parse_command(rest)
     fn = unquote(p.body.strip()) or ip.data.filename
     path = ip.path(fn, ext='.dta')
-    if os.path.exists(path) and not p.opts.has('replace'):
+    if ip.exists(path) and not p.opts.has('replace'):
         raise StataError(f'file {fn} already exists', 602)
     dd = os.path.dirname(path)
     if dd:
@@ -797,27 +819,181 @@ def _frame_to_data(ip, df, names_from, case, allstring=False):
     d.n = len(df)
     used = set()
     for k, c in enumerate(df.columns):
-        raw = names_from[k] if names_from is not None else None
-        good = raw is not None and str(raw).strip() not in ('', 'nan', 'None')
-        nm = _stata_name(raw, used, k, case) if good else _stata_name(f'v{k + 1}', used, k, 'preserve')
         col = df[c]
         num = pd.to_numeric(col, errors='coerce')
         nonnull = col.notna() & (col.astype(str).str.strip() != '')
         if allstring or (nonnull.sum() and num[nonnull].isna().any()):
             vals = np.array(['' if (x is None or (isinstance(x, float) and np.isnan(x))) else str(x) for x in col], dtype=object)
-            d.add_var(nm, vals, 'str%d' % max(1, max((len(s_) for s_ in vals), default=1)))
+            _add_parsed(d, k, names_from[k] if names_from is not None else None, used, case, vals, True)
         else:
-            a = num.to_numpy(dtype=float)
-            ok = a[~np.isnan(a)]
-            if ok.size and np.all(ok == np.trunc(ok)):
-                mx, mn = ok.max(), ok.min()
-                t = 'byte' if (mx <= 100 and mn >= -127) else ('int' if (mx <= 32740 and mn >= -32767) else
-                                                               ('long' if abs(mx) < 2.1e9 and abs(mn) < 2.1e9 else 'double'))
-            else:
-                t = 'double'
+            _add_parsed(d, k, names_from[k] if names_from is not None else None, used, case,
+                        num.to_numpy(dtype=float), False)
+    return d
+
+
+def _add_parsed(d, k, raw, used, case, vals, is_str, stats=None):
+    """Add one imported column (already parsed) with Stata naming and storage-type rules.
+
+    stats: optional (count, min, max, all_integer) of the non-missing values, computed
+    block by block, so that no full-size temporary arrays are needed here.
+    """
+    good = raw is not None and str(raw).strip() not in ('', 'nan', 'None')
+    nm = _stata_name(raw, used, k, case) if good else _stata_name(f'v{k + 1}', used, k, 'preserve')
+    if is_str:
+        d.add_var(nm, vals, 'str%d' % max(1, max((len(s_) for s_ in vals), default=1)))
+    else:
+        a = vals
+        if stats is None:
+            stats = _num_stats(a)
+        cnt, mn, mx, allint = stats
+        if cnt and allint:
+            t = 'byte' if (mx <= 100 and mn >= -127) else ('int' if (mx <= 32740 and mn >= -32767) else
+                                                           ('long' if abs(mx) < 2.1e9 and abs(mn) < 2.1e9 else 'double'))
+        else:
+            t = 'double'
+        if t != 'double' and a.dtype == np.float64:
+            # values are already whole numbers: store as is (store_cast would only copy)
+            check_name(nm)
+            if nm in d.cols:
+                raise StataError(f'variable {nm} already defined', 110)
+            d.vars.append(nm)
+            d.cols[nm] = a
+            d.types[nm] = t
+            d.formats[nm] = default_format(t)
+        else:
             d.add_var(nm, a, t)
-        if good and str(raw) != nm:
-            d.varlab[nm] = str(raw)[:80]
+    if good and str(raw) != nm:
+        d.varlab[nm] = str(raw)[:80]
+
+
+def _num_stats(a):
+    ok = a[~np.isnan(a)]
+    if not ok.size:
+        return (0, 0.0, 0.0, True)
+    return (int(ok.size), float(ok.min()), float(ok.max()), bool(np.all(ok == np.trunc(ok))))
+
+
+def _merge_stats(s0, s1):
+    if s0 is None or not s0[0]:
+        return s1
+    if not s1[0]:
+        return s0
+    return (s0[0] + s1[0], min(s0[1], s1[1]), max(s0[2], s1[2]), s0[3] and s1[3])
+
+
+CSV_CHUNK = 200_000    # rows per block when importing delimited text
+
+
+def _csv_str_block(col):
+    return np.array(['' if (x is None or (isinstance(x, float) and np.isnan(x))) else str(x) for x in col], dtype=object)
+
+
+def _import_delimited_fast(path, delim, enc, vn, rr, case, allstring, skipinit):
+    """Block-by-block `import delimited` with the C parser.
+
+    Gives the same result as reading the whole file with the Python parser (same
+    missing-value codes, same numeric/string rule per column), but only one block of
+    text is held at a time, so files of hundreds of MB (e.g. CEPII BACI) fit in the
+    browser's memory. Returns None when the file needs the general (slow) reader.
+    """
+    import csv
+    import pandas as pd
+    if delim is None:
+        with open(path, encoding=enc, newline='') as f:
+            line = f.readline()
+        try:
+            delim = csv.Sniffer().sniff(line).delimiter
+        except csv.Error:
+            return None
+    if len(delim) != 1:
+        return None
+    hdr = None if vn == 'nonames' else int(vn) - 1
+    if hdr is not None and (hdr < 0 or hdr >= CSV_CHUNK):
+        return None
+    lo, hi = 0, None
+    if rr:
+        a_, _, b_ = rr.partition(':')
+        lo = int(a_) - 2 if a_ else 0
+        hi = int(b_) - 1 if b_ else None
+        if lo < 0 or (hi is not None and hi < 0):
+            return None
+    first = hdr + 1 if hdr is not None else 0
+    state = {'names': None, 'ncol': None}
+
+    def blocks(usecols=None):
+        rd = pd.read_csv(path, sep=delim, header=None, dtype=str, encoding=enc, engine='c',
+                         keep_default_na=False, skipinitialspace=skipinit, chunksize=CSV_CHUNK,
+                         usecols=usecols)
+        pos = 0
+        with rd:
+            for ch in rd:
+                n = len(ch)
+                if usecols is None and state['ncol'] is None:
+                    state['ncol'] = ch.shape[1]
+                    if hdr is not None:
+                        state['names'] = list(ch.iloc[hdr])
+                i0 = pos - first                    # data-row index of this block's first row
+                s0 = max(0, lo - i0)
+                s1 = n if hi is None else max(0, min(n, hi - i0))
+                pos += n
+                if s0 >= s1:
+                    continue
+                sub = ch.iloc[s0:s1] if (s0 or s1 < n) else ch
+                sub = sub.copy() if sub is not ch else sub
+                for c in sub.columns:          # same as .replace({'': None, 'NA': None, '.': None}), faster
+                    col = sub[c].to_numpy(dtype=object)
+                    hit = pd.Series(col).isin(('', 'NA', '.')).to_numpy()
+                    if hit.any():
+                        col = col.copy()
+                        col[hit] = None
+                        sub[c] = col
+                yield sub
+
+    parts, is_str, flipped, stats = {}, {}, [], {}
+    nrow = 0
+    for sub in blocks():
+        nrow += len(sub)
+        for c in sub.columns:
+            if c not in parts:
+                parts[c], is_str[c] = [], bool(allstring)
+            if c in flipped:
+                continue
+            col = sub[c]
+            if is_str[c]:
+                parts[c].append(_csv_str_block(col))
+                continue
+            num = pd.to_numeric(col, errors='coerce')
+            bad = num.isna().to_numpy() & col.notna().to_numpy()
+            if bad.any() and (col[bad].astype(str).str.strip() != '').any():
+                # a text value after numeric blocks: the column is a string; reread it below
+                flipped.append(c)
+                parts[c] = []
+                is_str[c] = True
+                continue
+            a = num.to_numpy(dtype=float)
+            stats[c] = _merge_stats(stats.get(c), _num_stats(a))
+            parts[c].append(a)
+        del sub
+    if state['ncol'] is None:
+        return None
+    if flipped:
+        got = {c: [] for c in flipped}
+        for sub in blocks(usecols=flipped):
+            for c in flipped:
+                got[c].append(_csv_str_block(sub[c]))
+        parts.update(got)
+    d = Data()
+    d.n = nrow
+    used = set()
+    names = state['names']
+    for k in range(state['ncol']):
+        if k in parts and parts[k]:
+            vals = parts[k][0] if len(parts[k]) == 1 else np.concatenate(parts[k])
+        else:
+            vals = np.array([], dtype=object) if is_str.get(k) else np.array([], dtype=float)
+        parts[k] = None
+        _add_parsed(d, k, names[k] if names is not None else None, used, case, vals, is_str.get(k, bool(allstring)),
+                    stats=None if is_str.get(k) else stats.get(k, (0, 0.0, 0.0, True)))
     return d
 
 
@@ -871,26 +1047,42 @@ def cmd_import(ip, cmd, rest, by):
             delim = '\t'
         enc = unquote(o.get('encoding') or 'utf-8')
         vn = (o.get('varnames') or '1').strip()
-        try:
-            raw = pd.read_csv(path, sep=delim, header=None, dtype=str, encoding=enc, engine='python',
-                              keep_default_na=False, skipinitialspace=True)
-        except (UnicodeDecodeError, LookupError):
-            raw = pd.read_csv(path, sep=delim, header=None, dtype=str, encoding='latin-1', engine='python',
-                              keep_default_na=False)
-        if vn == 'nonames':
-            names = [None] * raw.shape[1]
-            df = raw
-        else:
-            r = int(vn) - 1
-            names = list(raw.iloc[r])
-            df = raw.iloc[r + 1:].reset_index(drop=True)
-        rr = o.get('rowrange')
-        if rr:
-            a_, _, b_ = rr.partition(':')
-            df = df.iloc[(int(a_) - 2 if a_ else 0):(int(b_) - 1 if b_ else None)]
-        df = df.replace({'': None, 'NA': None, '.': None})
         case = (o.get('case') or 'lower').strip()
-        d = _frame_to_data(ip, df, names, case, allstring=o.has('stringcols') and o.get('stringcols') == '_all')
+        rr = o.get('rowrange')
+        allstr = o.has('stringcols') and o.get('stringcols') == '_all'
+        d = None
+        for enc_, skip_ in ((enc, True), ('latin-1', False)):
+            try:
+                d = _import_delimited_fast(path, delim, enc_, vn, rr, case, allstr, skip_)
+                break
+            except (UnicodeDecodeError, LookupError):
+                continue
+            except MemoryError:
+                raise
+            except StataError:
+                raise
+            except Exception:  # noqa: BLE001  unusual layout: use the general reader below
+                d = None
+                break
+        if d is None:
+            try:
+                raw = pd.read_csv(path, sep=delim, header=None, dtype=str, encoding=enc, engine='python',
+                                  keep_default_na=False, skipinitialspace=True)
+            except (UnicodeDecodeError, LookupError):
+                raw = pd.read_csv(path, sep=delim, header=None, dtype=str, encoding='latin-1', engine='python',
+                                  keep_default_na=False)
+            if vn == 'nonames':
+                names = [None] * raw.shape[1]
+                df = raw
+            else:
+                r = int(vn) - 1
+                names = list(raw.iloc[r])
+                df = raw.iloc[r + 1:].reset_index(drop=True)
+            if rr:
+                a_, _, b_ = rr.partition(':')
+                df = df.iloc[(int(a_) - 2 if a_ else 0):(int(b_) - 1 if b_ else None)]
+            df = df.replace({'': None, 'NA': None, '.': None})
+            d = _frame_to_data(ip, df, names, case, allstring=allstr)
     else:
         raise StataError(f'import {kind} not supported', 198)
     if ip.data.n and not o.has('clear') and False:
@@ -932,7 +1124,7 @@ def cmd_export2(ip, cmd, rest, by):
     vars_ = d.expand_varlist(vlist) if vlist else list(d.vars)
     m = ip.mark(p)
     path = ip.path(p.using)
-    if os.path.exists(path) and not p.opts.has('replace') and not kind.startswith('exc'):
+    if ip.exists(path) and not p.opts.has('replace') and not kind.startswith('exc'):
         raise StataError(f'file {p.using} already exists', 602)
     nolab = p.opts.has('nolabel')
     cols = {}

@@ -599,6 +599,9 @@ def cmd_erase(ip, cmd, rest, by):
     p = ip.path(unquote(rest.strip()))
     if os.path.exists(p):
         os.remove(p)
+    elif ip.big_path(p):
+        # a large file kept on disk: the web page deletes it after this run
+        ip.big_deletes.append(os.path.relpath(os.path.abspath(p), os.path.abspath(ip.workdir)))
     else:
         raise StataError(f'file {p} not found', 601)
 
@@ -622,9 +625,16 @@ def cmd_pwd(ip, cmd, rest, by):
 
 @command('dir', 'ls')
 def cmd_dir(ip, cmd, rest, by):
-    for f in sorted(os.listdir('.')):
-        sz = os.path.getsize(f) if os.path.isfile(f) else 0
-        ip.txt(f'{sz / 1024:8.1f}k  {f}\n')
+    from .interp import BIGFILES
+    ents = {f: (os.path.getsize(f) if os.path.isfile(f) else 0) for f in os.listdir('.')}
+    big = os.path.join(BIGFILES, os.path.relpath(os.path.abspath('.'), os.path.abspath(ip.workdir)))
+    if os.path.isdir(big) and not os.path.relpath(os.path.abspath('.'), os.path.abspath(ip.workdir)).startswith('..'):
+        for f in os.listdir(big):
+            if f not in ents:
+                p = os.path.join(big, f)
+                ents[f] = os.path.getsize(p) if os.path.isfile(p) else 0
+    for f in sorted(ents):
+        ip.txt(f'{ents[f] / 1024:8.1f}k  {f}\n')
 
 
 @command('log')
@@ -698,7 +708,7 @@ def cmd_confirm(ip, cmd, rest, by):
         return
     if kind == 'file':
         fn = unquote(' '.join(parts[1:]))
-        if not os.path.exists(ip.path(fn)):
+        if not ip.exists(ip.path(fn)):
             raise StataError(f'file {fn} not found', 601)
         return
     if kind in ('number', 'integer'):

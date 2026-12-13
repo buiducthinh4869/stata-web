@@ -272,37 +272,95 @@ def default_format(typ):
 _TYPEMAP = {'b': 'byte', 'h': 'int', 'l': 'long', 'f': 'float', 'd': 'double'}
 
 
-def read_dta(path):
+READ_CHUNK = 250_000   # rows per block when reading .dta files (keeps peak memory low)
+
+
+def read_dta(path, columns=None, row_filter=None):
+    """Read a .dta file block by block into a Data.
+
+    columns: optional list of variable names to keep (``use varlist using``).
+    row_filter: optional callable(Data) -> bool mask, applied to each block
+    (``use ... if exp using``) so that only the kept rows are ever held in memory.
+    Peak memory is about the size of the final dataset plus one block, instead of
+    the whole file plus two full copies.
+    """
     import pandas as pd
-    with pd.io.stata.StataReader(path) as r:
-        df = r.read(convert_categoricals=False, convert_missing=False,
-                    preserve_dtypes=True, convert_dates=False)
+    opts = dict(convert_categoricals=False, convert_missing=False,
+                preserve_dtypes=True, convert_dates=False)
+    with pd.io.stata.StataReader(path, chunksize=READ_CHUNK, **opts) as r:
         try:
             varlabels = r.variable_labels()
         except Exception:
             varlabels = {}
-        try:
-            vlabs = r.value_labels()
-        except Exception:
-            vlabs = {}
         typlist = list(getattr(r, '_typlist', []))
         fmtlist = list(getattr(r, '_fmtlist', []))
         lbllist = list(getattr(r, '_lbllist', []))
+        allvars = list(getattr(r, '_varlist', []))
         try:
             dlabel = r.data_label
         except Exception:
             dlabel = ''
+        keep = list(columns) if columns is not None else allvars
+        nobs = getattr(r, '_nobs', None) if row_filter is None else None
+        info = {}            # var -> (is_str, typ) decided on the first block
+        parts = {c: [] for c in keep}
+        strlen = {c: 0 for c in keep}
+        nkept = 0
+        for df in r:
+            if row_filter is not None:
+                blk = _frame_block(df, allvars, typlist, info)
+                mask = np.asarray(row_filter(blk), dtype=bool)
+                if not mask.any():
+                    continue
+                for c in keep:
+                    a = blk.cols[c] if mask.all() else blk.cols[c][mask]
+                    parts[c].append(a)
+                    if blk.isstr(c) and a.size:
+                        strlen[c] = max(strlen[c], max(len(s) for s in a))
+                nkept += int(mask.sum())
+                del blk
+            else:
+                m = len(df)
+                for c in keep:
+                    i = allvars.index(c)
+                    a = _conv_col(df[c], typlist[i] if i < len(typlist) else None, info, c)
+                    if info[c][0] and a.size:
+                        strlen[c] = max(strlen[c], max(len(s) for s in a))
+                    if nobs is not None and nkept + m <= nobs:
+                        # write straight into one preallocated column (no second copy)
+                        if not parts[c]:
+                            parts[c].append(np.empty(nobs, dtype=object if info[c][0] else float))
+                        parts[c][0][nkept:nkept + m] = a
+                    else:
+                        if parts[c] and nobs is not None and len(parts[c]) == 1 and len(parts[c][0]) == nobs:
+                            parts[c][0] = parts[c][0][:nkept]       # drop the unused tail
+                        parts[c].append(a)
+                nkept += m
+            del df
+        try:
+            vlabs = r.value_labels()
+        except Exception:
+            vlabs = {}
     d = Data()
-    d.n = len(df)
-    for i, c in enumerate(df.columns):
+    d.n = nkept
+    for c in keep:
+        i = allvars.index(c)
         t = typlist[i] if i < len(typlist) else None
-        col = df[c]
-        if isinstance(t, int) or col.dtype == object:
-            typ = 'str%d' % (t if isinstance(t, int) and t > 0 else max(1, int(col.astype(str).str.len().max() or 1)))
-            vals = np.array(['' if (v is None or (isinstance(v, float) and np.isnan(v))) else str(v) for v in col], dtype=object)
+        if c in info:
+            is_str = info[c][0]
+        else:   # no rows read: decide from the declared type
+            is_str = isinstance(t, int) or t == 'Q'
+        if parts[c]:
+            vals = parts[c][0] if len(parts[c]) == 1 else np.concatenate(parts[c])
+            if len(vals) != nkept:
+                vals = vals[:nkept]
+        else:
+            vals = np.array([], dtype=object) if is_str else np.array([], dtype=float)
+        parts[c] = None
+        if is_str:
+            typ = 'str%d' % (t if isinstance(t, int) and t > 0 else max(1, strlen[c]))
         else:
             typ = _TYPEMAP.get(t, 'double')
-            vals = pd.to_numeric(col, errors='coerce').to_numpy(dtype=float)
         d.vars.append(c)
         d.cols[c] = vals
         d.types[c] = typ
@@ -315,7 +373,10 @@ def read_dta(path):
         d.labels[name] = {float(k): str(v) for k, v in mp.items()}
     d.label = dlabel or ''
     try:
-        d.chars = read_dta_chars(path)
+        chars = read_dta_chars(path)
+        if columns is not None:
+            chars = {k: v for k, v in chars.items() if k == '_dta' or k in keep}
+        d.chars = chars
     except Exception:  # noqa: BLE001
         d.chars = {}
     _restore_tsset(d)
@@ -347,10 +408,43 @@ def _restore_tsset(d):
     d.ts = {'panel': pv or None, 'time': tv or None, 'delta': delta or 1.0}
 
 
+def read_dta_header(path):
+    """Variable names of a .dta file without reading its data."""
+    import pandas as pd
+    with pd.io.stata.StataReader(path, chunksize=1) as r:
+        r.variable_labels()      # forces the header to be read
+        return list(getattr(r, '_varlist', []))
+
+
+def _conv_col(col, t, info, c):
+    """One block of a column -> float64 array or object array of str."""
+    import pandas as pd
+    if c not in info:
+        info[c] = (isinstance(t, int) or col.dtype == object, t)
+    if info[c][0]:
+        return np.array(['' if (v is None or (isinstance(v, float) and np.isnan(v))) else str(v) for v in col],
+                        dtype=object)
+    return pd.to_numeric(col, errors='coerce').to_numpy(dtype=float)
+
+
+def _frame_block(df, allvars, typlist, info):
+    """A block of rows as a Data (all variables), for evaluating ``use ... if``."""
+    d = Data()
+    d.n = len(df)
+    for i, c in enumerate(allvars):
+        t = typlist[i] if i < len(typlist) else None
+        a = _conv_col(df[c], t, info, c)
+        d.vars.append(c)
+        d.cols[c] = a
+        d.types[c] = 'str1' if info[c][0] else _TYPEMAP.get(t, 'double')
+        d.formats[c] = default_format(d.types[c])
+    return d
+
+
 def read_dta_chars(path):
     """Characteristics (char _dta[x], char var[x]) from a 117/118/119 .dta."""
     import struct
-    b = open(path, 'rb').read()
+    b = _read_until(path, b'</characteristics>', stop=b'<data>')
     m = re.match(rb'<stata_dta><header><release>(\d+)</release><byteorder>(\w+)</byteorder>', b)
     if not m:
         return {}
@@ -372,6 +466,19 @@ def read_dta_chars(path):
         out.setdefault(vn, {})[cn] = ct
         k = k + 8 + ln + len(b'</ch>')
     return out
+
+
+def _read_until(path, marker, stop=None, block=1 << 20):
+    """Read the start of a file up to (and including) marker, never the whole data section."""
+    out = b''
+    with open(path, 'rb') as f:
+        while True:
+            chunk = f.read(block)
+            if not chunk:
+                return out
+            out += chunk
+            if marker in out or (stop is not None and stop in out) or not out.startswith(b'<stata_dta>'):
+                return out
 
 
 def write_dta_chars(path, chars):
