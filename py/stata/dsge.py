@@ -432,6 +432,12 @@ def _steady(M, P, init=None):
         JX, JY = M.jac(P, s, s)
         return JX + JY
     best = None
+    # the previous steady state often still solves the model (parameters that only affect dynamics changed)
+    if init is not None:
+        with np.errstate(all='ignore'):
+            r0 = F(x0)
+        if np.all(np.isfinite(r0)) and np.max(np.abs(r0)) < 1e-11:
+            return x0
     # log transform keeps the steady state positive; fall back to levels
     if np.all(x0 > 0):
         try:
@@ -458,8 +464,20 @@ def _steady(M, P, init=None):
 
 
 def solve(M, P, sd, ss_init=None):
-    """Full solution at structural parameters P and shock sds."""
+    """Full solution at structural parameters P and shock sds (G, H and the steady state are cached on the
+    structural parameters, so changing only the shock sds is cheap)."""
     nx = len(M.states)
+    key = np.asarray(P, float).tobytes()
+    hit = getattr(M, '_last', None)
+    if hit is not None and hit[0] == key:
+        S = Solution()
+        S.G, S.H, S.lam, S.ss = hit[1]
+        sh = [i for i in range(nx) if M.shock[i]]
+        Mm = np.zeros((nx, len(sh)))
+        for k, i in enumerate(sh):
+            Mm[i, k] = sd[k]
+        S.M = Mm
+        return S
     S = Solution()
     if M.kind == 'dsge':
         z = np.zeros(len(M.vars))
@@ -482,6 +500,7 @@ def solve(M, P, sd, ss_init=None):
         raise Unsolvable(('nan',))
     G, H, lam = klein(JY, -JX, nx)
     S.G, S.H, S.lam = G, H, lam
+    M._last = (key, (G, H, lam, S.ss))
     sh = [i for i in range(nx) if M.shock[i]]
     Mm = np.zeros((nx, len(sh)))
     for k, i in enumerate(sh):
@@ -491,8 +510,86 @@ def solve(M, P, sd, ss_init=None):
 
 
 # ================================================================ likelihood
-def kalman(S, M, Yobs, want=False):
-    """Log likelihood of Yobs (T x k, demeaned; NaN = missing) given solution S."""
+def _steady_phase(A, B, D, x0, Ys):
+    """States x_s, s=0..n-1, of x_{s+1} = A x_s + B y_s from x_0, by diagonalizing A and running each
+    eigen-component through scipy.signal.lfilter (C loop). Returns None when A is not diagonalizable."""
+    from scipy.signal import lfilter
+    n = Ys.shape[0]
+    lam, V = np.linalg.eig(A)
+    if np.linalg.cond(V) > 1e8:
+        return None
+    Vi = np.linalg.inv(V)
+    U = Ys @ (Vi @ B).T                    # n x nx (complex)
+    z0 = Vi @ x0
+    Z = np.empty((n, lam.size), complex)
+    pw = np.arange(n)
+    for i, l in enumerate(lam):
+        w = lfilter([1.0], [1.0, -l], U[:, i])
+        Z[:, i] = l ** pw * z0[i]
+        Z[1:, i] += w[:-1]
+    return (Z @ V.T).real
+
+
+def _kalman_small(H, D, Qm, P0, Y):
+    """Exact Kalman log likelihood in plain Python floats for small systems (<= 4 states, <= 2 observed,
+    no missing values): numpy's per-call overhead dominates at these sizes. Switches to the vectorized
+    steady-state phase once the covariance recursion has converged. Returns per-observation contributions."""
+    nx, k = H.shape[0], D.shape[0]
+    Hl, Dl, Ql, P = H.tolist(), D.tolist(), Qm.tolist(), P0.tolist()
+    T = Y.shape[0]
+    Yl = Y.tolist()
+    llt = [0.0] * T
+    x = [0.0] * nx
+    c = k * math.log(2 * math.pi)
+    rx, rk = range(nx), range(k)
+    t = 0
+    while t < T:
+        PDt = [[sum(P[i][l] * Dl[j][l] for l in rx) for j in rk] for i in rx]
+        F = [[sum(Dl[i][l] * PDt[l][j] for l in rx) for j in rk] for i in rk]
+        if k == 1:
+            f = F[0][0]
+            if not f > 0:
+                return None
+            logdet = math.log(f)
+            Fi = [[1.0 / f]]
+        else:
+            det = F[0][0] * F[1][1] - F[0][1] * F[1][0]
+            if not (det > 0 and F[0][0] > 0):
+                return None
+            logdet = math.log(det)
+            Fi = [[F[1][1] / det, -F[0][1] / det], [-F[1][0] / det, F[0][0] / det]]
+        K = [[sum(PDt[i][m] * Fi[m][j] for m in rk) for j in rk] for i in rx]
+        Pt = [[P[i][j] - sum(K[i][m] * PDt[j][m] for m in rk) for j in rx] for i in rx]
+        HP = [[sum(Hl[i][l] * Pt[l][j] for l in rx) for j in rx] for i in rx]
+        Pn = [[sum(HP[i][l] * Hl[j][l] for l in rx) + Ql[i][j] for j in rx] for i in rx]
+        diff = max(abs(Pn[i][j] - P[i][j]) for i in rx for j in rx)
+        scale = 1 + max(abs(P[i][j]) for i in rx for j in rx)
+        y = Yl[t]
+        v = [y[i] - sum(Dl[i][l] * x[l] for l in rx) for i in rk]
+        q = sum(v[i] * Fi[i][j] * v[j] for i in rk for j in rk)
+        llt[t] = -0.5 * (c + logdet + q)
+        xu = [x[i] + sum(K[i][m] * v[m] for m in rk) for i in rx]
+        x = [sum(Hl[i][l] * xu[l] for l in rx) for i in rx]
+        P = [[0.5 * (Pn[i][j] + Pn[j][i]) for j in rx] for i in rx]
+        t += 1
+        if diff < 1e-11 * scale and T - t > 8:
+            Kn = np.array(K)
+            A = H - H @ Kn @ D
+            Xs = _steady_phase(A, H @ Kn, D, np.array(x), Y[t:])
+            if Xs is None:
+                continue
+            Fin = np.array(Fi)
+            Vv = Y[t:] - Xs @ D.T
+            out = np.array(llt)
+            out[t:] = -0.5 * (c + logdet + np.einsum('ti,ij,tj->t', Vv, Fin, Vv))
+            return out
+    return np.array(llt)
+
+
+def kalman(S, M, Yobs, want=False, vec=False):
+    """Log likelihood of Yobs (T x k, demeaned; NaN = missing) given solution S.
+    want: also return one-step (xp) and filtered (xf) states, the observation matrix D, and the one-step
+    MSEs (Pp: T x nx x nx); vec: return the per-observation contributions instead of their sum."""
     H, Mm = S.H, S.M
     D = S.G[[M.controls.index(v) for v in M.observed], :]
     Qm = Mm @ Mm.T
@@ -504,67 +601,95 @@ def kalman(S, M, Yobs, want=False):
     if not np.all(np.isfinite(P)):
         return -np.inf, None
     T, k = Yobs.shape
+    if not want and nx <= 4 and k <= 2 and not np.isnan(Yobs).any():
+        llt = _kalman_small(H, D, Qm, P, Yobs)
+        if llt is None:
+            return -np.inf, None
+        if vec:
+            return llt, None
+        ll = float(llt.sum())
+        return (ll if np.isfinite(ll) else -np.inf), None
     x = np.zeros(nx)
-    ll = 0.0
+    llt = np.zeros(T)
     c = k * math.log(2 * math.pi)
     conv = False
-    K = F = Fi = Pf = None
-    xp, xf = (np.zeros((T, nx)), np.zeros((T, nx))) if want else (None, None)
-    for t in range(T):
+    K = Fi = logdet = None
+    nanrow = np.isnan(Yobs).any(axis=1)
+    Pf_cur = P
+    if want:
+        xp, xf, Pp, Pf = np.zeros((T, nx)), np.zeros((T, nx)), np.zeros((T, nx, nx)), np.zeros((T, nx, nx))
+    t = 0
+    while t < T:
         y = Yobs[t]
         if want:
             xp[t] = x
-        if np.isnan(y).any():
+            Pp[t] = P
+        if nanrow[t]:
             ok = ~np.isnan(y)
-            if not ok.any():
-                if want:
-                    xf[t] = x
-                x = H @ x
-                P = H @ P @ H.T + Qm
-                conv = False
-                continue
-            Dk = D[ok]
-            Fk = Dk @ P @ Dk.T
-            try:
-                L = np.linalg.cholesky(Fk)
-            except np.linalg.LinAlgError:
-                return -np.inf, None
-            v = y[ok] - Dk @ x
-            w = np.linalg.solve(L, v)
-            ll -= 0.5 * (ok.sum() * math.log(2 * math.pi) + 2 * np.log(np.diag(L)).sum() + w @ w)
-            Kk = P @ Dk.T @ np.linalg.inv(Fk)
-            x = x + Kk @ v
+            if ok.any():
+                Dk = D[ok]
+                Fk = Dk @ P @ Dk.T
+                try:
+                    L = np.linalg.cholesky(Fk)
+                except np.linalg.LinAlgError:
+                    return -np.inf, None
+                v = y[ok] - Dk @ x
+                w = np.linalg.solve(L, v)
+                llt[t] = -0.5 * (ok.sum() * math.log(2 * math.pi) + 2 * np.log(np.diag(L)).sum() + w @ w)
+                Kk = P @ Dk.T @ np.linalg.inv(Fk)
+                x = x + Kk @ v
+                P = P - Kk @ Dk @ P
             if want:
                 xf[t] = x
-            P = P - Kk @ Dk @ P
+                Pf[t] = P
             x = H @ x
             P = H @ P @ H.T + Qm
+            P = 0.5 * (P + P.T)
             conv = False
+            t += 1
             continue
         if not conv:
             F = D @ P @ D.T
-            try:
-                L = np.linalg.cholesky(F)
-            except np.linalg.LinAlgError:
-                return -np.inf, None
-            logdet = 2 * np.log(np.diag(L)).sum()
-            Fi = np.linalg.inv(F)
+            if k == 1:
+                f = F[0, 0]
+                if not f > 0:
+                    return -np.inf, None
+                logdet = math.log(f)
+                Fi = np.array([[1.0 / f]])
+            else:
+                sgn, logdet = np.linalg.slogdet(F)
+                if sgn <= 0 or np.min(np.diag(F)) <= 0:
+                    return -np.inf, None
+                Fi = np.linalg.inv(F)
             K = P @ D.T @ Fi
-            Pf = P - K @ D @ P
-            Pn = H @ Pf @ H.T + Qm
+            Pf_cur = P - K @ D @ P
+            Pn = H @ Pf_cur @ H.T + Qm
             Pn = 0.5 * (Pn + Pn.T)
-            if np.max(np.abs(Pn - P)) < 1e-15 * (1 + np.max(np.abs(P))):
+            if np.max(np.abs(Pn - P)) < 1e-11 * (1 + np.max(np.abs(P))):
                 conv = True
             P = Pn
+            if conv and not want and not nanrow[t:].any() and T - t > 8:
+                # steady state reached: the rest of the filter is a time-invariant linear recursion
+                A = H - H @ K @ D
+                Xs = _steady_phase(A, H @ K, D, x, Yobs[t:])
+                if Xs is not None:
+                    Vv = Yobs[t:] - Xs @ D.T
+                    llt[t:] = -0.5 * (c + logdet + np.einsum('ti,ij,tj->t', Vv, Fi, Vv))
+                    break
         v = y - D @ x
-        ll -= 0.5 * (c + logdet + v @ Fi @ v)
+        llt[t] = -0.5 * (c + logdet + v @ Fi @ v)
         x = x + K @ v
         if want:
             xf[t] = x
+            Pf[t] = Pf_cur
         x = H @ x
+        t += 1
+    if vec:
+        return llt, None
+    ll = float(llt.sum())
     if not np.isfinite(ll):
         return -np.inf, None
-    return ll, ((xp, xf, D) if want else None)
+    return ll, ((xp, xf, D, Pp, Pf) if want else None)
 
 
 # ================================================================ helpers
@@ -688,14 +813,10 @@ def _sample(ip, p, M):
     return rows, Yr, tvar, tv
 
 
-def _estimate(ip, p, M, cmdname, body):
+def _prep(ip, p, M):
+    """Shared setup of dsge/dsgenl estimation (ML and Bayesian): parameter names, constraints, initial
+    values, sample, and the likelihood."""
     d = ip.data
-    vce = (p.opts.get('vce', 3) or 'oim').strip()
-    if vce not in ('oim', 'o', 'oi'):
-        raise StataError(f'vce({vce}) is not available for {cmdname} in Stata Web; OIM standard errors are '
-                         f'computed', 198)
-    if p.opts.has('post') and not p.opts.has('solve'):
-        pass
     nsh = sum(M.shock)
     if len(M.observed) > nsh:
         raise StataError(f'the model has {len(M.observed)} observed control variables but only {nsh} '
@@ -758,6 +879,35 @@ def _estimate(ip, p, M, cmdname, body):
         except (Unsolvable, np.linalg.LinAlgError, ValueError, FloatingPointError, ZeroDivisionError,
                 OverflowError):
             return -np.inf
+
+    def llvec(th):
+        try:
+            _, sd = unpack(th)
+            if np.any(sd <= 0):
+                return np.full(Y.shape[0], np.nan)
+            return kalman(sol(th), M, Y, vec=True)[0]
+        except (Unsolvable, np.linalg.LinAlgError, ValueError, FloatingPointError, ZeroDivisionError,
+                OverflowError):
+            return np.full(Y.shape[0], np.nan)
+    return dict(nsh=nsh, shnames=shnames, allnames=allnames, fixed=fixed, corder=corder, init=init,
+                user_set=user_set, rows=rows, tvar=tvar, tv=tv, Y=Y, means=means, N=N, free=free, cache=cache,
+                unpack=unpack, sol=sol, ll=ll, llvec=llvec)
+
+
+def _estimate(ip, p, M, cmdname, body):
+    d = ip.data
+    vce = (p.opts.get('vce', 3) or 'oim').strip().lower()
+    if vce in ('oim', 'o', 'oi'):
+        vce = 'oim'
+    elif vce in ('robust', 'r', 'ro', 'rob', 'robu', 'robus'):
+        vce = 'robust'
+    else:
+        raise StataError(f'vce({vce}) not allowed; {cmdname} allows vce(oim) and vce(robust)', 198)
+    C = _prep(ip, p, M)
+    nsh, shnames, allnames, fixed, corder, init, user_set = (C[k] for k in (
+        'nsh', 'shnames', 'allnames', 'fixed', 'corder', 'init', 'user_set'))
+    rows, tvar, tv, Y, means, N, free, cache, unpack, sol, ll = (C[k] for k in (
+        'rows', 'tvar', 'tv', 'Y', 'means', 'N', 'free', 'cache', 'unpack', 'sol', 'll'))
     quiet = p.opts.has('nolog', 4) or ip.quiet
     solve_only = p.opts.has('solve', 3)
     if not quiet:
@@ -815,6 +965,11 @@ def _estimate(ip, p, M, cmdname, body):
         th, llv, itlog, conv = _maximize(ll, th0, free, shnames, itmax)
         Hs = tsml.hessian(ll, th)
         V = tsml.safe_inv(-Hs)
+        if vce == 'robust':
+            # sandwich: inverse Hessian x outer product of the per-observation scores x inverse Hessian
+            Sc = tsml.scores(C['llvec'], th)
+            Sc = np.where(np.isfinite(Sc), Sc, 0.0)
+            V = V @ (Sc.T @ Sc) @ V
         if not np.all(np.isfinite(V)):
             V = np.full_like(Hs, np.nan)
     S = sol(th)
@@ -839,8 +994,8 @@ def _estimate(ip, p, M, cmdname, body):
            'macros': {'cmd': cmdname, 'title': 'DSGE model' if cmdname == 'dsge' else 'First-order DSGE model',
                       'observed': ' '.join(M.observed),
                       'unobserved': ' '.join(c for c in M.controls if c not in M.observed),
-                      'state': ' '.join(M.states), 'vce': 'oim' if not solve_only else '',
-                      'vcetype': 'OIM' if not solve_only else '',
+                      'state': ' '.join(M.states), 'vce': vce if not solve_only else '',
+                      'vcetype': ('OIM' if vce == 'oim' else 'Robust') if not solve_only else '',
                       'tmins': fmt_any(float(tv[0]), tf).strip(), 'tmaxs': fmt_any(float(tv[-1]), tf).strip(),
                       'cmdline': f'{cmdname} {body}'.strip()}}
     if cmdname == 'dsgenl':
@@ -1041,13 +1196,15 @@ def _replay(ip, lead=True):
             'Note: Model solved at specified parameters; maximization options ignored.'
     elif not md['conv']:
         note = 'Warning: convergence not achieved.'
-    _table(ip, None, groups, vtype='OIM' if not md['solve_only'] else '', depvar=dv, note=note)
+    _table(ip, None, groups, vtype=e['macros'].get('vcetype', ''), depvar=dv, note=note)
 
 
 def _check_replay(ip, cmdname):
     e = ip.est
     if not e or e.get('cmd') != cmdname:
         raise StataError('last estimates not found', 301)
+    if e.get('prefix') == 'bayes':
+        return e['replay'](ip)
     _replay(ip)
 
 
@@ -1237,49 +1394,99 @@ def _estat_cov(ip, p, md, M):
                            'macros': {'cmd': 'estat covariance'}})
 
 
-def _predict(ip, pp, typ, toks):
-    e = ip.est
-    md = e['dsge']
-    M = md['M']
-    d = ip.data
-    if pp.opts.has('dynamic', 3):
-        raise StataError('dynamic() forecasts after dsge are not available in Stata Web; use the default '
-                         'one-step predictions', 198)
-    states = pp.opts.has('states', 5)
-    targets = M.states if states else M.observed
+def _names_from(toks, n, what):
     names = []
     for t in toks:
         if t.endswith('*'):
             stub = t[:-1]
-            names += [f'{stub}{k + 1}' for k in range(len(targets) - len(names))]
+            names += [f'{stub}{k + 1}' for k in range(len(names), n)]
         else:
             names.append(t)
+    if len(names) > n:
+        raise StataError(f'too many variables specified; the model has {n} {what}'
+                         f'{"s" if n != 1 else ""}', 103)
+    return names
+
+
+def _predict(ip, pp, typ, toks):
+    """predict after dsge/dsgenl: one-step (default) or dynamic predictions of the observed controls or
+    of the states, over the estimation sample and later periods in the data (e.g. after tsappend)."""
+    e = ip.est
+    md = e['dsge']
+    M = md['M']
+    d = ip.data
+    if e.get('prefix') == 'bayes':
+        raise StataError('predict after bayes: dsge is not available in Stata Web; use bayesirf or bayesstats', 198)
+    states = pp.opts.has('states', 5)
+    targets = M.states if states else M.observed
+    what = 'state variable' if states else 'observed control variable'
+    names = _names_from(toks, len(targets), what)
     if not names:
         raise StataError('varlist required', 100)
-    if len(names) > len(targets):
-        raise StataError(f'too many variables specified; the model has {len(targets)} '
-                         f'{"state" if states else "observed control"} variable{"s" if len(targets) != 1 else ""}',
-                         103)
-    for nm in names:
+    rm = pp.opts.get('rmse', 2)
+    rnames = _names_from(rm.split(), len(targets), what) if rm else []
+    if rm is not None and len(rnames) != len(names):
+        raise StataError('rmse() must specify as many variables as are being predicted', 198)
+    for nm in names + rnames:
         if nm in d.cols:
             raise StataError(f'variable {nm} already defined', 110)
     smeth = (pp.opts.get('smethod', 2) or 'onestep').strip()
     if smeth not in ('onestep', 'filter'):
         raise StataError('smethod() must be onestep or filter', 198)
-    ll_, out = kalman(md['S'], M, md['Y'], want=True)
-    xp, xf, D = out
-    rows = md['rows']
+    tvar = d.ts['time'] if d.ts else None
+    if not tvar:
+        raise StataError('time variable not set, use tsset varname ...', 111)
+    if d.sortedby[:1] != [tvar]:
+        d.sort([tvar])
+    tv = d.cols[tvar].astype(float)
+    delta = d.ts.get('delta', 1) or 1
+    t_first = float(e['scalars']['tmin'])
+    ok = ~np.isnan(tv) & (tv >= t_first - 1e-9)
+    if not ok.any():
+        raise StataError('no observations', 2000)
+    t_last = float(np.nanmax(tv[ok]))
+    G = int(round((t_last - t_first) / delta)) + 1
+    pos = np.round((tv - t_first) / delta).astype(int)
+    inr = ok & (pos >= 0) & (pos < G)
+    Yg = np.full((G, len(M.observed)), np.nan)
+    for k, v in enumerate(M.observed):
+        col = d.cols[d.resolve(v)].astype(float)
+        Yg[pos[inr], k] = col[inr] - md['means'][k]
+    grid_t = t_first + delta * np.arange(G)
+    dyn = pp.opts.get('dynamic', 3)
+    if dyn not in (None, ''):
+        from . import expr as E
+        t0 = float(E.eval_expr(dyn, E.Ctx(ip, d)))
+        if not np.isfinite(t0):
+            raise StataError('dynamic() must specify a time value', 198)
+        Yg[grid_t >= t0 - 1e-9] = np.nan
+    ll_, out = kalman(md['S'], M, Yg, want=True)
+    if out is None:
+        raise StataError('predictions cannot be computed at the estimated parameters', 498)
+    xp, xf, D, Pp, Pf = out
     for k, nm in enumerate(names):
-        col = np.full(d.n, np.nan)
+        g = np.full(G, np.nan)
+        r = np.full(G, np.nan)
         if states:
-            src = xf if smeth == 'filter' else xp
-            col[rows] = src[:, k]
-            lab = f'{targets[k]}, {"filtered" if smeth == "filter" else "onestep"}'
+            src, Ps = (xf, Pf) if smeth == 'filter' else (xp, Pp)
+            g = src[:, k]
+            r = np.sqrt(np.maximum(Ps[:, k, k], 0))
+            lab = f'{targets[k]}, ' + ('filtered' if smeth == 'filter' else 'onestep')
         else:
-            col[rows] = xp @ D[k] + md['means'][k]
+            g = xp @ D[k] + md['means'][k]
+            r = np.sqrt(np.maximum(np.einsum('i,tij,j->t', D[k], Pp, D[k]), 0))
             lab = f'{targets[k]}, onestep'
+        if dyn not in (None, ''):
+            lab = lab.replace('onestep', 'dynamic').replace('filtered', 'filtered/dynamic')
+        col = np.full(d.n, np.nan)
+        col[inr] = g[pos[inr]]
         d.add_var(nm, col, typ or 'float')
         d.varlab[nm] = lab
+        if rnames:
+            rc = np.full(d.n, np.nan)
+            rc[inr] = r[pos[inr]]
+            d.add_var(rnames[k], rc, 'float')
+            d.varlab[rnames[k]] = f'RMSE of {targets[k]}'
     nmiss = int(np.isnan(d.cols[names[0]]).sum())
     if nmiss:
         ip.txt(f'({comma_int(nmiss)} missing value{"s" if nmiss != 1 else ""} generated)\n')

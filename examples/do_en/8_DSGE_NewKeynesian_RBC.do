@@ -164,3 +164,43 @@ irf ograph (est z y irf) (alt z y irf), title("Output response to a productivity
 * - DSGE results depend on the model structure and the calibrated values:
 *   report the constraints and check robustness to other values.
 * ==============================================================================
+
+* ==============================================================================
+* PART C. ROBUST STANDARD ERRORS, DYNAMIC FORECASTS, BAYESIAN ESTIMATION
+* ==============================================================================
+* 9. Robust (sandwich) standard errors for the New Keynesian model
+dsge (x = E(F.x) - (r - E(F.p) - z), unobserved) ///
+     (p = {beta}*E(F.p) + {kappa}*x)             ///
+     (r = 1/{beta}*p + u)                        ///
+     (F.z = {rhoz}*z, state)                     ///
+     (F.u = {rhou}*u, state), vce(robust) nolog
+
+* 10. Dynamic forecasts: from 2010q1 the model uses only its own predictions;
+*     tsappend adds 8 future quarters for an out-of-sample forecast
+predict p_dyn r_dyn, dynamic(tq(2010q1)) rmse(p_rmse r_rmse)
+tsappend, add(8)
+predict p_fc r_fc, dynamic(tq(2016q1)) rmse(p_fse r_fse)
+generate p_lo = p_fc - 1.96*p_fse
+generate p_hi = p_fc + 1.96*p_fse
+twoway (rarea p_lo p_hi dateq if dateq >= tq(2016q1), color(gs13)) ///
+       (line p dateq if dateq >= tq(2008q1)) (line p_fc dateq if dateq >= tq(2008q1), lpattern(dash)), ///
+       legend(order(2 "Inflation" 3 "DSGE forecast" 1 "95% band")) ///
+       title("Inflation forecast from the DSGE model") xtitle("") ytitle("Percent")
+
+* 11. Bayesian estimation (Stata manual [DSGE] Intro 9a): priors in prior(),
+*     shock standard deviations get the default igamma(0.01,0.01) prior
+bayes, prior({beta}, beta(95,5)) prior({kappa}, beta(30,70)) prior({psi}, beta(67,33)) ///
+       prior({rhou rhog}, beta(75,20)) rseed(17):                                       ///
+  dsge (p = {beta}*F.p + {kappa}*x)                ///
+       (x = F.x - (r - F.p - g), unobserved)       ///
+       (r = 1/{psi}*p + u)                         ///
+       (F.u = {rhou}*u, state)                     ///
+       (F.g = {rhog}*g, state)
+bayesstats summary (taylor: 1/{psi})     // posterior of the response of r to inflation
+bayesstats ess                           // efficiency of the MCMC sample
+bayesgraph diagnostics {kappa}           // trace, histogram, autocorrelation, density
+bayesirf create bayes_irf, set(bayesirf) step(8)
+bayesirf graph irf, impulse(u) response(x p r u) byopts(yrescale)
+* Note: random-walk Metropolis-Hastings needs about 12,500 likelihood evaluations;
+* this step takes a little while in the browser.
+* ==============================================================================

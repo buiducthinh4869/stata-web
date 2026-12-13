@@ -7,7 +7,7 @@
 
 ## English
 
-Stata Web runs Stata-style do-files entirely in the browser (Python/Pyodide), for teaching and research: data management, descriptive statistics, regression, panel data, time series, DSGE models (dsge, dsgenl), and causal inference (RCT, IV, DID, matching, RDD, SCM).
+Stata Web runs Stata-style do-files entirely in the browser (Python/Pyodide), for teaching and research: data management, descriptive statistics, regression, panel data, time series, DSGE models (dsge, dsgenl, Bayesian estimation with bayes: dsge), and causal inference (RCT, IV, DID, matching, RDD, SCM).
 
 **Try it:** https://buiducthinh4869.github.io/stata-web/?lang=en
 
@@ -19,7 +19,7 @@ Stata Web runs Stata-style do-files entirely in the browser (Python/Pyodide), fo
 
 ## Tiếng Việt
 
-Mô phỏng cú pháp Stata chạy hoàn toàn trong trình duyệt (Python/Pyodide), phục vụ giảng dạy và nghiên cứu, gồm các phương pháp suy diễn nhân quả: RCT, IV, DID (TWFE, didregress, csdid, sdid), matching (psmatch2, teffects psmatch, teffects nnmatch với khoảng cách Mahalanobis/ematch/biasadj, kmatch), RDD (rdrobust, rdplot, rddensity), SCM (synth2); cùng mô hình DSGE tuyến tính và phi tuyến (dsge, dsgenl, estat policy/transition/stable/steady/covariance, irf).
+Mô phỏng cú pháp Stata chạy hoàn toàn trong trình duyệt (Python/Pyodide), phục vụ giảng dạy và nghiên cứu, gồm các phương pháp suy diễn nhân quả: RCT, IV, DID (TWFE, didregress, csdid, sdid), matching (psmatch2, teffects psmatch, teffects nnmatch với khoảng cách Mahalanobis/ematch/biasadj, kmatch), RDD (rdrobust, rdplot, rddensity), SCM (synth2); cùng mô hình DSGE tuyến tính và phi tuyến (dsge, dsgenl, vce(robust), estat policy/transition/stable/steady/covariance, irf, predict dynamic(), ước lượng Bayes bằng bayes: dsge với bayesstats, bayesgraph, bayesirf).
 Ngoài ra có các mô hình phi tuyến poisson, nbreg, ppmlhdfe, tobit, ologit/oprobit, mlogit và các lệnh dữ liệu decode, split, tsfill, fillin, contract, winsor2.
 
 **Chuỗi thời gian:** dfuller, pperron, kpss, zandrews, arima, arch/garch/egarch/tarch, var, svar, irf, vecrank, vec, ardl (bounds test PSS/Kripfganz–Schneider).
@@ -47,7 +47,7 @@ Tám do-file trong `examples/do` (bản tiếng Anh tương ứng trong `example
 | `5_RDD_Senate.do` | RDD: rdplot, rdrobust, băng thông, rddensity, placebo | Lee (2008); Cattaneo et al. (2015) |
 | `6_SCM_California_Prop99.do` | SCM: synth2, placebo không gian/thời gian, leave-one-out | Abadie et al. (2010, JASA) |
 | `7_Matching_LaLonde_PSM_MDM_DiD.do` | PSM, kernel, IPW, DR, Mahalanobis, matching + DiD | LaLonde (1986); Dehejia & Wahba (1999) |
-| `8_DSGE_NewKeynesian_RBC.do` | DSGE: New Keynesian tuyến tính (dsge), RBC phi tuyến (dsgenl), ma trận chính sách, trạng thái dừng, IRF, kịch bản giả định | usmacro2 (FRED); Stata [DSGE] Intro 3e |
+| `8_DSGE_NewKeynesian_RBC.do` | DSGE: New Keynesian tuyến tính (dsge), RBC phi tuyến (dsgenl), ma trận chính sách, trạng thái dừng, IRF, kịch bản giả định, sai số chuẩn robust, dự báo động, ước lượng Bayes | usmacro2 (FRED); Stata [DSGE] Intro 3e |
 
 ## Giới hạn
 - Hỗ trợ khoảng 210 lệnh có trong bộ do-file mẫu (thư mục `examples/do`), không phải toàn bộ Stata.

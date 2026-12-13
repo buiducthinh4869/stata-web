@@ -165,3 +165,43 @@ irf ograph (est z y irf) (alt z y irf), title("Phản ứng của sản lượng
 * - Kết quả DSGE phụ thuộc vào cấu trúc mô hình và các giá trị hiệu chỉnh: hãy
 *   báo cáo các ràng buộc và kiểm tra độ vững với giá trị khác.
 * ==============================================================================
+
+* ==============================================================================
+* PHẦN C. SAI SỐ CHUẨN ROBUST, DỰ BÁO ĐỘNG, ƯỚC LƯỢNG BAYES
+* ==============================================================================
+* 9. Sai số chuẩn robust (sandwich) cho mô hình New Keynesian
+dsge (x = E(F.x) - (r - E(F.p) - z), unobserved) ///
+     (p = {beta}*E(F.p) + {kappa}*x)             ///
+     (r = 1/{beta}*p + u)                        ///
+     (F.z = {rhoz}*z, state)                     ///
+     (F.u = {rhou}*u, state), vce(robust) nolog
+
+* 10. Dự báo động: từ 2010q1 mô hình chỉ dùng dự báo của chính nó;
+*     tsappend thêm 8 quý tương lai để dự báo ngoài mẫu
+predict p_dyn r_dyn, dynamic(tq(2010q1)) rmse(p_rmse r_rmse)
+tsappend, add(8)
+predict p_fc r_fc, dynamic(tq(2016q1)) rmse(p_fse r_fse)
+generate p_lo = p_fc - 1.96*p_fse
+generate p_hi = p_fc + 1.96*p_fse
+twoway (rarea p_lo p_hi dateq if dateq >= tq(2016q1), color(gs13)) ///
+       (line p dateq if dateq >= tq(2008q1)) (line p_fc dateq if dateq >= tq(2008q1), lpattern(dash)), ///
+       legend(order(2 "Lạm phát" 3 "Dự báo DSGE" 1 "Khoảng 95%")) ///
+       title("Dự báo lạm phát từ mô hình DSGE") xtitle("") ytitle("Phần trăm")
+
+* 11. Ước lượng Bayes (sách hướng dẫn Stata [DSGE] Intro 9a): prior khai báo trong
+*     prior(); độ lệch chuẩn cú sốc dùng prior mặc định igamma(0.01,0.01)
+bayes, prior({beta}, beta(95,5)) prior({kappa}, beta(30,70)) prior({psi}, beta(67,33)) ///
+       prior({rhou rhog}, beta(75,20)) rseed(17):                                       ///
+  dsge (p = {beta}*F.p + {kappa}*x)                ///
+       (x = F.x - (r - F.p - g), unobserved)       ///
+       (r = 1/{psi}*p + u)                         ///
+       (F.u = {rhou}*u, state)                     ///
+       (F.g = {rhog}*g, state)
+bayesstats summary (taylor: 1/{psi})     // phân phối hậu nghiệm của phản ứng lãi suất với lạm phát
+bayesstats ess                           // hiệu quả của mẫu MCMC
+bayesgraph diagnostics {kappa}           // trace, histogram, tự tương quan, mật độ
+bayesirf create bayes_irf, set(bayesirf) step(8)
+bayesirf graph irf, impulse(u) response(x p r u) byopts(yrescale)
+* Lưu ý: Metropolis-Hastings bước ngẫu nhiên cần khoảng 12.500 lần tính hàm hợp lý;
+* bước này chạy hơi lâu trong trình duyệt.
+* ==============================================================================

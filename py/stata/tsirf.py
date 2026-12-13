@@ -302,6 +302,8 @@ def _irf_create(ip, tail):
 
 def _dsge_irf_create(ip, p, name):
     from .dsge import irf_create
+    if ip.est.get('prefix') == 'bayes':
+        from .dsgebayes import bayes_irf_create as irf_create
     stp = p.opts.get('step', 2)
     step = int(stp) if stp not in (None, '') else 8
     if step < 1:
@@ -347,6 +349,17 @@ def _value(R, stat, resp, imp, kind):
     v = arr[:, o.index(resp), o.index(imp)]
     if kind == '':
         return v
+    dr = R.get('draws', {}).get(stat)
+    if dr is not None:
+        # Bayesian IRFs: posterior standard deviation and equal-tailed credible bands from the draws
+        cols, Dr = dr
+        if o.index(imp) not in cols:
+            return np.full(v.shape, np.nan)
+        x = Dr[:, :, o.index(resp), cols.index(o.index(imp))].astype(float)
+        if kind == 'se':
+            return x.std(axis=0, ddof=1)
+        a = sps.norm.sf(kind[1])
+        return np.quantile(x, a if kind[0] == 'lo' else 1 - a, axis=0)
     sd = R['std'].get(stat)
     if sd is None:
         return np.full(v.shape, np.nan)
@@ -561,13 +574,13 @@ def _irf_graph(ip, tail, combined=False):
         hs = []
         for si, s in enumerate(stats):
             v = _value(R, s, r, i, '')[:steps.size]
-            if not noci and R['std'].get(s) is not None:
+            if not noci and (R['std'].get(s) is not None or s in R.get('draws', {})):
                 lo = _value(R, s, r, i, ('lo', z))[:steps.size]
                 hi = _value(R, s, r, i, ('hi', z))[:steps.size]
                 cc = colors[si][:3]
                 fc = (0.75, 0.77, 0.80) if si == 0 else tuple(0.55 + 0.45 * c for c in cc)
                 h1 = ax.fill_between(steps, lo, hi, color=fc, alpha=1.0 if si == 0 else 0.6, lw=0)
-                hs.append((h1, f'{lev:g}% CI' + ('' if len(stats) == 1 else f' ({s})')))
+                hs.append((h1, f'{lev:g}% {"CrI" if R.get("bayes") else "CI"}' + ('' if len(stats) == 1 else f' ({s})')))
             h2, = ax.plot(steps, v, color=colors[si], lw=1.4)
             hs.append((h2, GLABEL.get(s, s)))
         ax.set_title(f'{nm}, {i}, {r}', fontsize=9, color='#22272b')
