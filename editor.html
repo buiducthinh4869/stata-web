@@ -2,59 +2,16 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<title data-i18n-doc="edTitle">Do-file Editor — Stata Web</title>
-<link rel="stylesheet" href="style.css?v=20261214022957">
-<style>
-  body { height: 100vh; }
-  .center { margin: 8px; flex: 1; }
-</style>
+<title>EconStat (formerly Stata Web)</title>
+<meta name="robots" content="noindex">
+<link rel="canonical" href="https://buiducthinh4869.github.io/econstat/editor.html">
+<script>
+  // Stata Web is now EconStat: keep the query (lang=...) and the hash
+  location.replace('https://buiducthinh4869.github.io/econstat/editor.html' + location.search + location.hash);
+</script>
+<meta http-equiv="refresh" content="0; url=https://buiducthinh4869.github.io/econstat/editor.html">
 </head>
 <body>
-<section class="center">
-  <div class="edtools">
-    <span id="edName">untitled.do</span>
-    <label class="btn"><span data-i18n="openDo"></span><input type="file" id="doOpen" accept=".do,.txt" hidden></label>
-    <button id="edNew" data-i18n="newDo"></button>
-    <button id="edSave" data-i18n="save"></button>
-    <button id="edRunAll" class="primary" data-i18n="runAll"></button>
-    <button id="edRunSel" data-i18n="runSel"></button>
-    <span id="status" class="muted"></span>
-  </div>
-  <div class="dtabs" id="dtabs"></div>
-  <div class="edwrap"><pre id="lineno"></pre><div class="edstack"><pre id="hl"></pre><textarea id="editor" spellcheck="false" data-i18n-ph="edPh2"></textarea></div></div>
-</section>
-<script src="i18n.js?v=20261214022957"></script>
-<script src="edit.js?v=20261214022957"></script>
-<script>
-const ch = new BroadcastChannel('stata-web');
-const $ = (s) => document.querySelector(s);
-const ed = $('#editor');
-const sync = () => ch.postMessage({ type: 'sync', text: D.text(), name: D.name() });
-const D = window.DoEditor({ textarea: ed, overlay: $('#hl'), lineno: $('#lineno'), tabbar: $('#dtabs'), nameEl: $('#edName'),
-  onChange: () => { clearTimeout(window._t); window._t = setTimeout(sync, 400); } });
-$('#dtabs').addEventListener('click', () => setTimeout(() => { document.title = D.name() + ' — Do-file Editor'; sync(); }, 0));
-function runAll() { ch.postMessage({ type: 'run', code: D.text(), label: 'do ' + D.name() }); }
-function runSel() {
-  let s = ed.value.substring(ed.selectionStart, ed.selectionEnd);
-  if (!s.trim()) { const v = ed.value, p = ed.selectionStart; const a = v.lastIndexOf('\n', p - 1) + 1, b = v.indexOf('\n', p); s = v.substring(a, b < 0 ? v.length : b); }
-  ch.postMessage({ type: 'run', code: s, label: s.split('\n')[0].slice(0, 80) });
-}
-function save() { ch.postMessage({ type: 'save', text: D.text(), name: D.name() }); }
-ed.addEventListener('keydown', (e) => {
-  if ((e.ctrlKey || e.metaKey) && (e.key === 'd' || e.key === 'D')) { e.preventDefault(); e.shiftKey ? runSel() : runAll(); }
-  if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); save(); }
-});
-$('#edRunAll').onclick = runAll;
-$('#edRunSel').onclick = runSel;
-$('#edSave').onclick = save;
-$('#edNew').onclick = () => { D.open('untitled' + (D.docs.length + 1) + '.do', ''); sync(); };
-$('#doOpen').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; D.open(f.name, await f.text()); sync(); e.target.value = ''; };
-ch.onmessage = (ev) => {
-  const m = ev.data;
-  if (m.type === 'load') { if (m.name !== D.name() || m.text !== D.text()) D.open(m.name, m.text); document.title = m.name + ' — Do-file Editor'; }
-  else if (m.type === 'status') $('#status').textContent = m.text;
-};
-ch.postMessage({ type: 'hello' });
-</script>
+<p>Stata Web is now <a href="https://buiducthinh4869.github.io/econstat/">EconStat</a>. / Stata Web đã đổi tên thành <a href="https://buiducthinh4869.github.io/econstat/">EconStat</a>.</p>
 </body>
 </html>

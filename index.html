@@ -2,98 +2,16 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title data-i18n-doc="title">Stata Web</title>
-<meta name="description" content="Stata Web — a browser-based emulator of Stata syntax for teaching and research (English / Tiếng Việt).">
-<link rel="stylesheet" href="style.css?v=20261214022957">
+<title>EconStat (formerly Stata Web)</title>
+<meta name="robots" content="noindex">
+<link rel="canonical" href="https://buiducthinh4869.github.io/econstat/">
+<script>
+  // Stata Web is now EconStat: keep the query (lang=...) and the hash
+  location.replace('https://buiducthinh4869.github.io/econstat/' + location.search + location.hash);
+</script>
+<meta http-equiv="refresh" content="0; url=https://buiducthinh4869.github.io/econstat/">
 </head>
 <body>
-<nav class="menubar" id="menubar"></nav>
-<header class="topbar">
-  <div class="brand">Stata&nbsp;Web <span class="sub" data-i18n="sub"></span></div>
-  <div class="tools">
-    <button id="btnMount" data-i18n="mount" data-i18n-title="mountT"></button>
-    <label class="btn" data-i18n-title="uploadT"><span data-i18n="upload"></span><input type="file" id="fileUp" multiple hidden></label>
-    <button id="btnZip" data-i18n="zip" data-i18n-title="zipT"></button>
-    <select id="exSel"><option value="" data-i18n="examples"></option></select>
-    <button id="btnStop" class="danger" data-i18n="stop" data-i18n-title="stopT"></button>
-    <a class="help" href="#" id="btnHelp" data-i18n="help"></a>
-    <span class="lang" data-i18n-title="langT"><button data-lang="vi">VI</button><button data-lang="en">EN</button></span>
-  </div>
-</header>
-<main class="layout">
-  <aside class="left">
-    <section class="panel grow">
-      <h3>Review</h3>
-      <ol id="review"></ol>
-    </section>
-    <section class="panel grow">
-      <h3>Files <span id="cwd" class="muted"></span></h3>
-      <ul id="files"></ul>
-    </section>
-  </aside>
-  <section class="center">
-    <nav class="tabs">
-      <button data-tab="results" class="active">Results</button>
-      <button data-tab="editor">Do-file Editor</button>
-      <button data-tab="data">Data Browser</button>
-      <button data-tab="graph">Graph <span id="gcount"></span></button>
-    </nav>
-    <div class="tab active" id="tab-results">
-      <pre id="results"></pre>
-    </div>
-    <div class="tab" id="tab-editor">
-      <div class="edtools">
-        <label class="btn"><span data-i18n="openDo"></span><input type="file" id="doOpen" accept=".do,.txt" hidden></label>
-        <button id="edSave" data-i18n="save"></button>
-        <button id="edRunAll" class="primary" data-i18n="runAll"></button>
-        <button id="edRunSel" data-i18n="runSel"></button>
-        <button id="edPop" data-i18n="pop" data-i18n-title="popT"></button>
-      </div>
-      <div class="dtabs" id="dtabs"></div>
-      <div class="edwrap"><pre id="lineno"></pre><div class="edstack"><pre id="hl" aria-hidden="true"></pre><textarea id="editor" spellcheck="false" data-i18n-ph="edPh"></textarea></div></div>
-    </div>
-    <div class="tab" id="tab-data">
-      <div class="edtools"><button id="dPrev">◀</button><span id="dInfo"></span><button id="dNext">▶</button><button id="dRefresh" data-i18n="refresh"></button>
-        <label class="chk"><input type="checkbox" id="dEdit"> <span data-i18n="editMode"></span></label><span class="muted" data-i18n-html="editHint"></span></div>
-      <div class="tablewrap"><table id="dtable"></table></div>
-    </div>
-    <div class="tab" id="tab-graph">
-      <div class="edtools"><button id="gGrid" data-i18n="gGrid" data-i18n-title="gGridT"></button><button id="gSave" data-i18n="gSave"></button><button id="gClear" data-i18n="gClear" data-i18n-title="gClearT"></button>
-        <span class="muted" data-i18n-html="gHint"></span></div>
-      <div class="gtabs" id="gTabs"></div>
-      <div class="gwrap" id="gWrap"><img id="gImg" alt=""></div>
-    </div>
-    <div class="cmdbar">
-      <span class="prompt">.</span>
-      <input id="cmd" autocomplete="off" spellcheck="false" data-i18n-ph="cmdPh">
-      <span id="status" class="muted" data-i18n="booting"></span>
-    </div>
-  </section>
-  <aside class="right">
-    <section class="panel grow">
-      <h3>Variables</h3>
-      <input id="varFilter" data-i18n-ph="varFilter">
-      <table id="vars"><thead><tr><th>Name</th><th>Label</th></tr></thead><tbody></tbody></table>
-    </section>
-    <section class="panel">
-      <h3>Properties</h3>
-      <div id="props" class="muted" data-i18n="pickVar"></div>
-    </section>
-  </aside>
-</main>
-<footer class="disclaimer" data-i18n="disclaimer"></footer>
-<dialog id="cmdDlg"><h3 id="cdTitle"></h3><div id="cdBody"></div><div class="cdPreview"><code id="cdPrev"></code></div>
-  <div class="cdBtns"><button id="cdOk" class="primary" data-i18n="ok"></button><button id="cdCancel" data-i18n="cancel"></button></div></dialog>
-<dialog id="helpDlg">
-  <h2 data-i18n="helpTitle"></h2>
-  <ul data-i18n-html="helpBody"></ul>
-  <button onclick="this.closest('dialog').close()" data-i18n="close"></button>
-</dialog>
-<div id="drop" class="drop" data-i18n="drop"></div>
-<script>window.APP_V="20261214022957";</script>
-<script src="i18n.js?v=20261214022957"></script>
-<script src="edit.js?v=20261214022957"></script>
-<script src="app.js?v=20261214022957"></script>
+<p>Stata Web is now <a href="https://buiducthinh4869.github.io/econstat/">EconStat</a>. / Stata Web đã đổi tên thành <a href="https://buiducthinh4869.github.io/econstat/">EconStat</a>.</p>
 </body>
 </html>
